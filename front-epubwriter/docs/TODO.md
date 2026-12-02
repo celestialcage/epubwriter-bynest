@@ -34,6 +34,7 @@
 - 휴지통 DTO가 데이터 구조에 엄격함: 휴지통 문서의 챕터 연결이 이상하면 `/trash` 전체가 500 (`TrashDocuDto.from`에서 throw)
 - `ConfigModule.forRoot()`가 `.env`를 읽기 전에 `typeORMConfig`, `NODE_ENV` 체크가 계산됨 → `.env`로 넣은 값은 적용 안 됨. Drizzle 설정 만들 때 같이 정리
 - drizzle-kit 마이그레이션 기준점(baseline)은 머지 후 수정된 schema.ts로 다시 만들 것
+- 테스트 환경(:memory:)에서는 TypeORM과 Drizzle이 서로 다른 메모리 DB를 보게 되므로, 테스트 정비는 TypeORM을 제거한 뒤에 하기
 - (여기에 계속 추가)
 
 ---
