@@ -9,7 +9,7 @@ export default function SidebarMetadata() {
 
   // key: 책이 바뀌면 입력 중이던 폼, 목차 펼침 상태 등을 초기화
   return (
-    <aside
+    <div
       key={bookId}
       className="w-[280px] h-full bg-slate-50 border-l border-slate-200 flex flex-col justify-between select-none text-xs"
     >
@@ -19,6 +19,6 @@ export default function SidebarMetadata() {
         <BookContentsSection bookId={bookId} />
       </div>
       <EpubDownloadSection bookId={bookId} />
-    </aside>
+    </div>
   );
 }

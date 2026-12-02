@@ -11,6 +11,6 @@ export const typeORMConfig: TypeOrmModuleOptions = {
   enableWAL: process.env.NODE_ENV !== 'test',
   dropSchema: process.env.NODE_ENV === 'test',
   entities: [],
-  synchronize: true,
+  synchronize: false,
   autoLoadEntities: true,
 };

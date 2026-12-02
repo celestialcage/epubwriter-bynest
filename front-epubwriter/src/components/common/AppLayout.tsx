@@ -9,6 +9,9 @@ import {
   Plus,
   Trash2,
   Home,
+  PanelRightClose,
+  PanelRightOpen,
+  Book,
 } from "lucide-react";
 import SidebarParentList from "../sidebar/SidebarParentList";
 import SidebarChildList from "../sidebar/SidebarChildList";
@@ -21,6 +24,7 @@ export const AppLayout = () => {
   // 1단 & 2단 사이드바 열림/접힘 상태 (기본값: 모두 펼침)
   const [isParentOpen, setIsParentOpen] = useState(true);
   const [isChildOpen, setIsChildOpen] = useState(true);
+  const [isMetaOpen, setIsMetaOpen] = useState(true);
 
   return (
     <div className="w-screen h-screen flex bg-slate-50 overflow-hidden select-none">
@@ -163,7 +167,52 @@ export const AppLayout = () => {
         </main>
       </div>
       {/* 우측 3단 메타데이터 & EPUB 다운로드 사이드바 */}
-      <SidebarMetadata />
+
+      <aside className="flex h-full shrink-0 border-l border-slate-200 transition-all duration-300 ease-in-out">
+        {/* ---------------- 3단 메타데이터 & EPUB 다운로드 사이드바 ---------------- */}
+        <div
+          className={`h-full bg-white flex flex-col transition-all duration-300 ${
+            isMetaOpen ? "w-[280px]" : "w-[52px]"
+          }`}
+        >
+          {/* 3단 헤더 & 토글 버튼 */}
+          <div className="h-12 px-3 flex items-center justify-between border-b border-slate-100 shrink-0">
+            <button
+              onClick={() => setIsMetaOpen(!isMetaOpen)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition mx-auto"
+              title={isMetaOpen ? "우측 사이드바 접기" : "우측 사이드바 펼치기"}
+            >
+              {isMetaOpen ? (
+                <PanelRightClose className="w-4 h-4" />
+              ) : (
+                <PanelRightOpen className="w-4 h-4" />
+              )}
+            </button>
+            {isMetaOpen && (
+              <span className="w-full font-bold text-xs text-slate-600 tracking-wider uppercase truncate">
+                메타 데이터
+              </span>
+            )}
+          </div>
+
+          {/* 우측 콘텐츠 (펼침 vs 접힘) */}
+          <div className="flex-1 overflow-y-auto">
+            {isMetaOpen ? (
+              <SidebarMetadata />
+            ) : (
+              // 접혔을 때 표시되는 아이콘 미니 뷰
+              <div className="flex flex-col items-center gap-3 pt-2">
+                <button
+                  className="p-4 text-slate-500 hover:bg-slate-100 rounded-lg transition"
+                  title="메타데이터"
+                >
+                  <Book className="w-5 h-5 text-amber-500" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </aside>
     </div>
   );
 };

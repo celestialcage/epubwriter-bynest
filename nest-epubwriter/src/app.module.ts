@@ -12,13 +12,16 @@ import { EpubModule } from './epub/epub.module';
 import { TrashModule } from './trash/trash.module';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
-
-const isProduction = process.env.NODE_ENV === 'production';
+import { ConfigModule } from '@nestjs/config';
 
 @Module({
   imports: [
+    // 가장 먼저 환경 변수를 읽어오도록 설정
+    ConfigModule.forRoot({
+      isGlobal: true, // 전역으로 설정하여 다른 모듈에서도 process.env 사용 가능
+    }),
     // 배포 환경에서만 등록: 개발 중엔 Vite가 프론트를 담당
-    ...(isProduction
+    ...(process.env.NODE_ENV === 'production'
       ? [
           ServeStaticModule.forRoot({
             rootPath:
