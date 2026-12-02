@@ -22,6 +22,6 @@ module.exports = {
     '@typescript-eslint/explicit-module-boundary-types': 'off',
     '@typescript-eslint/no-explicit-any': 'off',
     '@typescript-eslint/no-misused-promises': 'warn', // 이거..?
-    '@typescript-eslint/no-floating-promises': 'on', // 이거..?
+    '@typescript-eslint/no-floating-promises': 'warn', // 이거..?
   },
 };

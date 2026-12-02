@@ -13,6 +13,7 @@ import { TrashModule } from './trash/trash.module';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { ConfigModule } from '@nestjs/config';
+import { BackupModule } from 'backup/backup.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { ConfigModule } from '@nestjs/config';
     FolderModule,
     EpubModule,
     TrashModule,
+    BackupModule,
   ],
   controllers: [AppController],
   providers: [AppService],
