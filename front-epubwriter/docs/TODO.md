@@ -1,131 +1,74 @@
-# 메인 페이지
+# TODO
 
-##  새 시리즈 버튼
+> 2026-12-02 코드 기준으로 다시 정리. 예전 체크리스트는 git 기록에 있음.
+> 규칙: **Drizzle 마이그레이션 중(feat/drizzle)에는 동작 변경 금지.** 고치고 싶은 게 보이면 아래 "마이그레이션 중 발견"에 적기만 하고, 머지 후에 처리한다.
 
-- [ ] [API] 시리즈 생성 api
+---
 
-## 새 책 만들기 버튼
+## 1. 진행 중: TypeORM → Drizzle 마이그레이션 (`feat/drizzle`)
 
-- [x] DocumentCreate 페이지로 이동
+### 준비
+- [x] worktree 분리 (운영 폴더와 개발 폴더 분리)
+- [x] 운영 `synchronize: false` (main)
+- [x] 개발용 스냅샷 DB + `dev-back.sh` (포트 3011)
+- [x] API 응답 저장/비교 스크립트 `scripts/api-snapshot.mjs`, `before` 저장
+- [x] 자동 백업 (main) — 전환 전에 먼저
 
-## 시리즈 / 단일 책 리스트
+### 교체 (서비스 하나 = 커밋 하나, 끝날 때마다 `api-snapshot.mjs after-xxx`로 diff)
+- [ ] drizzle-orm / drizzle-kit 설치, `drizzle.config.ts`
+- [ ] `drizzle-kit pull`로 `schema.ts` 생성 + 날짜 커스텀 타입 (`'YYYY-MM-DD HH:MM:SS'` UTC 텍스트 유지)
+- [ ] Nest Drizzle provider/모듈 (TypeORM과 잠시 공존)
+- [ ] `docu.service`
+- [ ] `docu-cleanup.service` (지금은 내용이 전부 주석)
+- [ ] `epub.service`
+- [ ] `folder.service`
+- [ ] `trash.service` (트랜잭션 많음 — 화면에서 삭제/복원 직접 해보고 비교)
+- [ ] TypeORM 의존성/엔티티/설정 제거
 
-- [ ] [API] 시리즈 / 단일 책 리스트 조회 api - `GET /books/series-and-single`
-- [x] DocumentDetail 페이지로 이동
+### 머지 전 체크
+- [ ] 포트 3011 → 3010 되돌리기 (`main.ts`, `vite.config.ts`)
+- [ ] 최신 스냅샷으로 `before`(main) / `after`(feat) 마지막 비교
+- [ ] 전환 당일: 운영 서버 종료 → 수동 백업 → Drizzle 빌드 실행 → 이상하면 이전 빌드로 롤백
 
-# Document
+### 마이그레이션 중 발견 (나중에 처리할 것 / 궁금한 점)
+- 휴지통 DTO가 데이터 구조에 엄격함: 휴지통 문서의 챕터 연결이 이상하면 `/trash` 전체가 500 (`TrashDocuDto.from`에서 throw)
+- `ConfigModule.forRoot()`가 `.env`를 읽기 전에 `typeORMConfig`, `NODE_ENV` 체크가 계산됨 → `.env`로 넣은 값은 적용 안 됨. Drizzle 설정 만들 때 같이 정리
+- (여기에 계속 추가)
 
-## 1단 사이드바(시리즈/책)
+---
 
-### API
+## 2. 미구현 기능 (머지 후)
 
-- [ ] [API] 시리즈 / 단일 책 계층 리스트 조회 api - `GET /books/series-and-single` (만든 거 연결하기)
-- [ ] [API] 시리즈에 단일 책 추가 api - `PATCH /book/:id` ? book 관련 일부 수정은 전부 이걸로 처리
-- [ ] [API] 시리즈 생성 api - `POST /series`
-- [ ] [API] 단일 책 생성 api - `POST /book`
-- [ ] [API] 시리즈 삭제(휴지통) api
-- [ ] [API] 책 삭제(휴지통) api
+### 백엔드
+- [ ] 챕터/문서 순서 변경 API — `folder.service.ts`의 `reorder()`가 빈 함수
+- [ ] 폴더 이동 API (책 → 다른 시리즈 등) — `moveParent()`는 서비스에만 있고 컨트롤러 없음, user/kind 검증 다시 짜기
+- [ ] 휴지통 비우기 (전체 영구삭제)
+- [ ] 휴지통 여러 개 한꺼번에 복원/영구삭제
+- [ ] 휴지통 자동 정리 (N일 지난 항목) — `docu-cleanup.service` 주석 코드, 그룹 단위 정책에 맞게 다시
 
-### UI
+### 프론트
+- [ ] 사이드바(1단) "새 시리즈 추가" 버튼 연결 — `AppLayout.tsx`에 `TODO: 모달 띄우기 로직` 두 군데
+- [ ] 챕터/문서 순서 변경 UI (위아래 버튼 → 나중에 드래그앤드롭)
+- [ ] 폴더 이동 UI
+- [ ] 휴지통 비우기 / 여러 개 선택 UI
 
-- [ ] [UI] 시리즈 생성 ui
-- [ ] [UI] 단일 책 생성 ui
+---
 
+## 3. 정리할 것 (기술 부채)
+- [ ] 테스트 다시 세우기
+  - 단위 테스트: TypeORM Repository mock 기반이라 Drizzle 전환 후 새로 작성
+  - e2e: `marked`(ESM) jest 변환 설정, 테스트 DB 스키마 생성 방식, 옛 API(`/docu/:id/export/epub`) 테스트 교체
+- [ ] ESLint 설정 오류: `.eslintrc.js`의 `@typescript-eslint/no-misused-promises`에 `'on'` → `'error'`(또는 `'warn'`)로 고쳐야 `npm run lint`가 돌아감
+- [ ] `userId = 'shabet'` 하드코딩 (컨트롤러 4곳) — 인증 붙일 때
+- [ ] 안 쓰는 코드 정리: 주석 처리된 CORS/옛 proxy 설정, 컨트롤러의 옛 epub export 주석 등
 
-## 2단 사이드바(챕터/문서)
+---
 
-- [ ] 문서 생성 버튼 클릭 - DocumentCreate 페이지 열고 챕터 선택
-
-### API
-
-- [ ] 챕터 / 문서 계층 리스트 조회 api
-- [ ] 챕터 생성 api - `POST /chapter`
-- [ ] 챕터 수정 api - 이름 변경 - `PATCH /chapter`
-- [ ] 챕터 순서 변경 api - sortOrder 변경 (초기) - `PATCH /chapter/:id`
-- [ ] 문서 순서 변경 api - sortOrder 변경 (초기) - `PATCH /docu/:id`
-- [ ] 챕터 삭제(휴지통) api
-- [ ] 문서 삭제(휴지통) api
-
-### UI
-
-- [ ] 챕터 생성 ui 만들기
-- [ ] 문서 생성 버튼 ui - 새 문서 작성 시 소속될 챕터 고르기.
-- [ ] 챕터 순서 변경 ui - sortOrder 변경 (초기)
-- [ ] 문서 순서 변경 ui - sortOrder 변경 (초기)
-
-- [ ] 챕터 순서 변경 ui - 위아래 변경 (후순위)
-- [ ] 문서 순서 변경 ui - 위아래 변경 (후순위)
-
-- [ ] 챕터 순서 변경 ui - 드래그앤드롭 변경 (후순위2)
-- [ ] 문서 순서 변경 ui - 드래그앤드롭 변경 (후순위2)
-
-## 작성 화면 (DocumentCreate)
-
-### API
-
-- [ ] 문서 생성 api - `POST /docu`
-
-### UI
-
-- [ ] 확인 후 정리
-
-## 상세 화면 (DocumentDetail)
-
-### API
-
-- [ ] 문서 조회 api - `GET /docu/:id`
-- [ ] 문서 삭제(휴지통) api (만든 거 연결)
-
-### UI
-
-- [ ] 확인 후 정리
-
-## 수정 화면 (DocumentEdit)
-
-### API
-
-- [ ] 문서 수정 api - `PATCH /docu/:id`
-
-### UI
-
-- [ ] 확인 후 정리
-
-## 우측 사이드바 (책 메타데이터)
-
-- [ ] 메타데이터 생성 -> 책 생성 시 자동 생성
-- [ ] epub 패키징 대상 구성 콘텐츠 요약 정보 조회 -> 1,2단 사이드바 조회 데이터 재가공
-
-### API
-
-- [ ] 메타데이터 조회 api
-- [ ] 메타데이터 수정 api
-
-- [ ] epub 다운로드 api
-
-### UI
-
-- [ ] 확인 후 정리
-
-# 휴지통
-
-### API
-
-- [ ] 휴지통 조회 api
-- [ ] 휴지통 비우기 api
-- [ ] 시리즈/책/챕터 단건 영구삭제 api
-- [ ] 시리즈/책/챕터 단건 복원 api
-- [ ] 문서 단건 영구삭제 api
-- [ ] 문서 단건 복원 api
-
-- [ ] 복수 영구삭제 api(후순위)
-- [ ] 복수 복원 api(후순위)
-
-### UI
-
-- [ ] 휴지통 조회 리스트
-- [ ] 휴지통 비우기 버튼
-- [ ] 단건 영구삭제 ui
-- [ ] 단건 복원 ui
-
-- [ ] 복수 건 영구삭제 ui(후순위)
-- [ ] 복수 건 복원 ui(후순위)
+## 완료된 것 (요약)
+- 시리즈/책/챕터 생성·이름 변경·휴지통 이동, 문서 생성·조회·수정·휴지통 이동
+- 1단(시리즈/책), 2단(챕터/문서) 사이드바
+- 시리즈/책 EPUB 메타데이터 조회·수정 (책은 시리즈 값 상속), 메타데이터 패널 접기
+- 책 단위 EPUB 다운로드
+- 휴지통 조회, 그룹 단위 복원/영구삭제
+- 작성 중 이탈 방지(unsaved 가드)
+- 운영: Nest가 프론트 빌드를 함께 서빙 (`start:prod`)
