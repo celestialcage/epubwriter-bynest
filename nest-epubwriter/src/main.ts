@@ -35,6 +35,6 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api-docs', app, document); // http://localhost:3000/api-docs 로 접속 가능
 
-  await app.listen(process.env.PORT ?? 3010);
+  await app.listen(process.env.PORT ?? 3011);
 }
 bootstrap();

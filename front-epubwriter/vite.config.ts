@@ -8,7 +8,7 @@ export default defineConfig({
   server: {
     port: 5183,
     proxy: {
-      "/api": { target: "http://localhost:3010" }, // /api 접두어 그대로 전달
+      "/api": { target: "http://localhost:3011" }, // /api 접두어 그대로 전달
     },
   },
   // server: {
