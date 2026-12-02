@@ -14,6 +14,7 @@ import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { ConfigModule } from '@nestjs/config';
 import { BackupModule } from 'backup/backup.module';
+import { DrizzleModule } from 'db/drizzle.module';
 
 @Module({
   imports: [
@@ -33,7 +34,8 @@ import { BackupModule } from 'backup/backup.module';
         ]
       : []),
     ScheduleModule.forRoot(), // 스케줄러 모듈 등록
-    TypeOrmModule.forRoot(typeORMConfig),
+    TypeOrmModule.forRoot(typeORMConfig), // 서비스 교체가 끝나면 제거
+    DrizzleModule,
     DocuModule,
     FolderModule,
     EpubModule,
