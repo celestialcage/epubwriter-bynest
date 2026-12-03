@@ -1,6 +1,4 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Docu } from 'docu/docu.entity';
 import {
   CreateDocuRequest,
   UpdateDocuRequest,
@@ -8,13 +6,14 @@ import {
 import { DocuResponseDto } from 'docu/dto/docu.response.dto';
 import { FolderKind } from 'folder/folder.entity';
 import { FolderService } from 'folder/folder.service';
-import { Repository } from 'typeorm';
+import { DrizzleDB, InjectDrizzle } from 'db/drizzle';
+import { Document, documents, folders, NewDocument } from 'db/schema';
+import { and, eq, isNull, max } from 'drizzle-orm';
 
 @Injectable()
 export class DocuService {
   constructor(
-    @InjectRepository(Docu)
-    private readonly docuRepository: Repository<Docu>,
+    @InjectDrizzle() private readonly db: DrizzleDB,
     private readonly folderService: FolderService,
   ) {}
 
@@ -24,14 +23,25 @@ export class DocuService {
 
   // 내 문서가 아니거나 휴지통에 있으면 404 (남의 문서 존재 여부도 노출하지 않음)
   // where에서 chapter 조건만 쓰고 relations는 로딩하지 않음 → chapterId 변경이 안전
-  private async findOwnedOrThrow(id: number, userId: string): Promise<Docu> {
-    const docu = await this.docuRepository.findOne({
-      where: { id, chapter: { userId } },
-    });
-    if (!docu) {
+  private findOwnedOrThrow(id: number, userId: string): Document {
+    const row = this.db
+      .select({ docu: documents })
+      .from(documents)
+      .innerJoin(folders, eq(documents.chapterId, folders.id))
+      .where(
+        and(
+          eq(documents.id, id),
+          isNull(documents.deletedAt),
+          eq(folders.userId, userId),
+          isNull(folders.deletedAt),
+        ),
+      )
+      .get();
+
+    if (!row) {
       throw new NotFoundException(`ID가 ${id}인 문서를 찾을 수 없습니다.`);
     }
-    return docu;
+    return row.docu;
   }
 
   private async assertOwnedChapter(chapterId: number, userId: string) {
@@ -48,10 +58,16 @@ export class DocuService {
     }
   }
 
-  // 챕터의 맨 뒤 순서
-  private async nextSortOrder(chapterId: number): Promise<number> {
-    const max = await this.docuRepository.maximum('sortOrder', { chapterId });
-    return (max ?? 0) + 1;
+  // 챕터의 맨 뒤 순서 (휴지통에 있는 문서는 제외)
+  private nextSortOrder(chapterId: number): number {
+    const row = this.db
+      .select({ max: max(documents.sortOrder) })
+      .from(documents)
+      .where(
+        and(eq(documents.chapterId, chapterId), isNull(documents.deletedAt)),
+      )
+      .get();
+    return (row?.max ?? 0) + 1;
   }
 
   /**
@@ -60,7 +76,7 @@ export class DocuService {
 
   // 문서 단건 조회
   async getDocumentById(id: number, userId: string): Promise<DocuResponseDto> {
-    return DocuResponseDto.from(await this.findOwnedOrThrow(id, userId));
+    return DocuResponseDto.from(this.findOwnedOrThrow(id, userId));
   }
 
   // 문서 생성
@@ -68,19 +84,23 @@ export class DocuService {
     req: CreateDocuRequest,
     userId: string,
   ): Promise<DocuResponseDto> {
-    // 1. chapterId가 넘어온 경우 실제 폴더 존재 여부 확인
+    // 1. 챕터가 실제로 있고 내 것인지 확인
     await this.assertOwnedChapter(req.chapterId, userId);
 
-    // 요청 DTO를 통째로 create()에 넘기지 않고 필드를 명시
+    // 요청 DTO를 통째로 넣지 않고 필드를 명시
     // → 요청에 섞여 들어온 값(sortOrder, deletedAt 등)이 저장되는 걸 방지
-    const docu = this.docuRepository.create({
-      title: req.title,
-      content: req.content ?? null,
-      chapterId: req.chapterId,
-      sortOrder: await this.nextSortOrder(req.chapterId),
-    });
+    const created = this.db
+      .insert(documents)
+      .values({
+        title: req.title,
+        content: req.content ?? null,
+        chapterId: req.chapterId,
+        sortOrder: this.nextSortOrder(req.chapterId),
+      })
+      .returning() // createdAt 등 DB 기본값까지 채워진 행을 돌려받음
+      .get();
 
-    return DocuResponseDto.from(await this.docuRepository.save(docu));
+    return DocuResponseDto.from(created);
   }
 
   // 문서 수정
@@ -89,18 +109,37 @@ export class DocuService {
     req: UpdateDocuRequest,
     userId: string,
   ): Promise<DocuResponseDto> {
-    const docu = await this.findOwnedOrThrow(id, userId);
+    const docu = this.findOwnedOrThrow(id, userId);
+
+    // 실제로 바뀌는 값만 모은다 (TypeORM save()가 하던 비교)
+    const changes: Partial<NewDocument> = {};
 
     // 다른 챕터로 이동: 대상 챕터 검증 후 그 챕터의 맨 뒤로
     if (req.chapterId !== undefined && req.chapterId !== docu.chapterId) {
       await this.assertOwnedChapter(req.chapterId, userId);
-      docu.chapterId = req.chapterId;
-      docu.sortOrder = await this.nextSortOrder(req.chapterId);
+      changes.chapterId = req.chapterId;
+      changes.sortOrder = this.nextSortOrder(req.chapterId);
     }
 
-    if (req.title !== undefined) docu.title = req.title;
-    if (req.content !== undefined) docu.content = req.content;
+    if (req.title !== undefined && req.title !== docu.title) {
+      changes.title = req.title;
+    }
+    if (req.content !== undefined && req.content !== docu.content) {
+      changes.content = req.content;
+    }
 
-    return DocuResponseDto.from(await this.docuRepository.save(docu));
+    // 바뀐 게 없으면 UPDATE 하지 않음 → updatedAt도 그대로
+    if (Object.keys(changes).length === 0) {
+      return DocuResponseDto.from(docu);
+    }
+
+    const updated = this.db
+      .update(documents)
+      .set(changes) // updatedAt은 스키마의 $onUpdate가 채움
+      .where(eq(documents.id, id))
+      .returning()
+      .get();
+
+    return DocuResponseDto.from(updated);
   }
 }

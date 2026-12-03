@@ -1,4 +1,5 @@
 import { Docu } from 'docu/docu.entity';
+import { Document } from 'db/schema';
 
 export class SidebarDocuDto {
   id!: number;
@@ -29,7 +30,7 @@ export class DocuResponseDto {
   chapterId!: number;
 
   // Entity -> DTO 변환 정적 메서드
-  static from(entity: Docu): DocuResponseDto {
+  static from(entity: Docu | Document): DocuResponseDto {
     const response = new DocuResponseDto();
     response.id = entity.id;
     response.title = entity.title;
