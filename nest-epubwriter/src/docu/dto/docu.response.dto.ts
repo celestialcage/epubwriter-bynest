@@ -1,13 +1,21 @@
 import { Docu } from 'docu/docu.entity';
 import { Document } from 'db/schema';
 
+/** SidebarDocuDto가 읽는 필드만 (TypeORM Docu, Drizzle Document 둘 다 맞음) */
+export interface DocuShape {
+  id: number;
+  title: string;
+  chapterId: number;
+  sortOrder: number;
+}
+
 export class SidebarDocuDto {
   id!: number;
   title!: string;
   chapterId!: number;
   sortOrder!: number;
 
-  static from(entity: Docu): SidebarDocuDto {
+  static from(entity: DocuShape): SidebarDocuDto {
     const dto = new SidebarDocuDto();
     dto.id = entity.id;
     dto.title = entity.title;

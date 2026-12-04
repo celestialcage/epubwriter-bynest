@@ -66,6 +66,8 @@ const chB = chapters[1]?.id; // 챕터가 하나뿐이면 이동 테스트는 �
 out.push(
   `# 사용한 ID: book=${bookId}, chapterA=${chA}, chapterB=${chB ?? "없음"}`,
 );
+// 쓰기 전 서재는 두 서버가 같은 스냅샷에서 출발하므로 시각까지 같아야 한다 (시각 그대로 기록)
+out.push(`# 쓰기 전 서재 (시각 포함)\n  ${JSON.stringify(library)}`);
 
 // 2) 문서 생성
 const created = await req("POST", "/documents", {
@@ -190,5 +192,56 @@ record(
     chapterId: chB ?? chA,
   }),
 );
+
+// 6) 휴지통에 있는 폴더는 "없는 것"으로 취급되는지
+//    (새 책·챕터를 만들어 휴지통에 보낸 뒤 접근해 본다)
+const newBook = await req("POST", "/books", { title: "쓰기비교-책" });
+record("책 생성", newBook);
+const keepCh = await req("POST", "/chapters", {
+  title: "쓰기비교-챕터",
+  parentBookId: newBook.body.id,
+});
+record("챕터 생성", keepCh);
+const goneCh = await req("POST", "/chapters", {
+  title: "쓰기비교-지울챕터",
+  parentBookId: newBook.body.id,
+});
+record("챕터 생성 (지울 것)", goneCh);
+const doc = await req("POST", "/documents", {
+  title: "쓰기비교-책문서",
+  chapterId: keepCh.body.id,
+});
+record("문서 생성", doc);
+
+record("챕터 휴지통으로", await req("DELETE", `/chapters/${goneCh.body.id}`));
+record(
+  "휴지통 챕터에 문서 생성",
+  await req("POST", "/documents", { title: "x", chapterId: goneCh.body.id }),
+);
+record(
+  "휴지통 챕터로 문서 이동",
+  await req("PATCH", `/documents/${doc.body.id}`, {
+    chapterId: goneCh.body.id,
+  }),
+);
+record(
+  "챕터 목록 (휴지통 챕터 빠짐)",
+  await req("GET", `/books/${newBook.body.id}/chapters`),
+);
+
+record("책 휴지통으로", await req("DELETE", `/books/${newBook.body.id}`));
+record(
+  "휴지통 책 챕터 목록",
+  await req("GET", `/books/${newBook.body.id}/chapters`),
+);
+record(
+  "휴지통 책 메타데이터",
+  await req("GET", `/folders/${newBook.body.id}/metadata`),
+);
+record("휴지통 책 EPUB", {
+  status: (await fetch(`${BASE}/books/${newBook.body.id}/epub`)).status,
+});
+record("휴지통 책 안 문서 조회", await req("GET", `/documents/${doc.body.id}`));
+record("서재 (휴지통 책 빠짐)", await req("GET", "/library"));
 
 console.log(out.join("\n"));

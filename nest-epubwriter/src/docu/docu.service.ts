@@ -45,7 +45,7 @@ export class DocuService {
   }
 
   private async assertOwnedChapter(chapterId: number, userId: string) {
-    const exists = await this.folderService.existsFolder({
+    const exists = this.folderService.existsFolder({
       folderId: chapterId,
       kind: FolderKind.CHAPTER,
       userId,

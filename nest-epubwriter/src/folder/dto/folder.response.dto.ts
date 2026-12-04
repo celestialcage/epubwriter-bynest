@@ -1,5 +1,21 @@
-import { SidebarDocuDto } from 'docu/dto/docu.response.dto';
-import { Folder, FolderKind } from 'folder/folder.entity';
+import { DocuShape, SidebarDocuDto } from 'docu/dto/docu.response.dto';
+import { FolderKind } from 'folder/folder.entity';
+
+/**
+ * DTO가 실제로 읽는 필드만 적은 "모양" 타입.
+ * 마이그레이션 중에는 TypeORM 엔티티(Folder)와 Drizzle 행이 둘 다 들어오는데,
+ * TypeScript는 모양만 맞으면 통과시키므로(구조적 타입) 둘 다 받을 수 있다.
+ */
+export interface FolderShape {
+  id: number;
+  title: string;
+  kind: FolderKind | `${FolderKind}`; // enum 또는 'series' | 'book' | 'chapter'
+  sortOrder: number;
+  parentId: number | null;
+  updatedAt: Date;
+  children?: FolderShape[];
+  documents?: DocuShape[];
+}
 
 function maxDate(dates: Date[]): Date {
   return new Date(Math.max(...dates.map((d) => d.getTime())));
@@ -16,7 +32,7 @@ export class SidebarBookDto {
 
   // 팩토리 메서드: Entity -> ResponseDto 변환
   static from(
-    entity: Folder,
+    entity: FolderShape,
     lastEditedAt: Date = entity.updatedAt,
   ): SidebarBookDto {
     if (entity.kind !== FolderKind.BOOK) {
@@ -29,7 +45,7 @@ export class SidebarBookDto {
 
     dto.id = entity.id;
     dto.title = entity.title;
-    dto.kind = entity.kind;
+    dto.kind = FolderKind.BOOK; // 위에서 BOOK인 것 확인함
     dto.sortOrder = entity.sortOrder;
     dto.parentId = entity.parentId;
     dto.lastEditedAt = lastEditedAt;
@@ -50,7 +66,7 @@ export class SidebarSeriesDto {
   lastEditedAt!: Date;
 
   static from(
-    entity: Folder,
+    entity: FolderShape,
     lastEditedMap = new Map<number, Date>(),
   ): SidebarSeriesDto {
     if (entity.kind !== FolderKind.SERIES) {
@@ -63,7 +79,7 @@ export class SidebarSeriesDto {
 
     dto.id = entity.id;
     dto.title = entity.title;
-    dto.kind = entity.kind;
+    dto.kind = FolderKind.SERIES; // 위에서 SERIES인 것 확인함
     dto.sortOrder = entity.sortOrder;
 
     dto.books =
@@ -86,7 +102,7 @@ export type FirstSidebarItemDto = SidebarSeriesDto | SidebarBookDto;
 
 // 첫번째 사이드바 from 분기 안하려고 만든 메서드
 export function toFirstSidebarItemDto(
-  entity: Folder,
+  entity: FolderShape,
   lastEditedMap = new Map<number, Date>(),
 ): FirstSidebarItemDto {
   switch (entity.kind) {
@@ -114,7 +130,7 @@ export class SidebarChapterDto {
   docs!: SidebarDocuDto[];
 
   // 팩토리 메서드: Entity -> ResponseDto 변환
-  static from(entity: Folder): SidebarChapterDto {
+  static from(entity: FolderShape): SidebarChapterDto {
     if (entity.kind !== FolderKind.CHAPTER) {
       throw new Error(
         `SidebarChapterDto로 변환할 수 없는 Folder입니다. kind=${entity.kind}`,
@@ -131,7 +147,7 @@ export class SidebarChapterDto {
 
     dto.id = entity.id;
     dto.title = entity.title;
-    dto.kind = entity.kind;
+    dto.kind = FolderKind.CHAPTER; // 위에서 CHAPTER인 것 확인함
     dto.sortOrder = entity.sortOrder;
     dto.parentId = entity.parentId;
 

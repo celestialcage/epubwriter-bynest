@@ -40,9 +40,8 @@ export class FolderController {
   // 1단 사이드바 조회 - 시리즈/단일 책 계층 리스트
   @Get('library')
   async getFirstSidebar(): Promise<FirstSidebarItemDto[]> {
-    const folders = await this.folderService.getSeriesAndSingleBookList(userId);
-    const lastEditedMap =
-      await this.folderService.getBookLastEditedMap(folders);
+    const folders = this.folderService.getSeriesAndSingleBookList(userId);
+    const lastEditedMap = this.folderService.getBookLastEditedMap(folders);
     return folders.map((f) => toFirstSidebarItemDto(f, lastEditedMap));
   }
 
@@ -51,10 +50,7 @@ export class FolderController {
   async getSecondSidebar(
     @Param('bookId', ParseIntPipe) bookId: number,
   ): Promise<SidebarChapterDto[]> {
-    const folders = await this.folderService.getChapterAndDocList(
-      bookId,
-      userId,
-    );
+    const folders = this.folderService.getChapterAndDocList(bookId, userId);
     return folders.map(SidebarChapterDto.from);
   }
 

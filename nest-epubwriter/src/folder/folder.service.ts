@@ -6,10 +6,18 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Docu } from '../docu/docu.entity'; // 실제 경로로 (why?)
+import {
+  documents,
+  Document as DrizzleDocument,
+  Folder as DrizzleFolder,
+  folders,
+} from 'db/schema';
 import { EpubService } from 'epub/epub.service';
 import { UpdateFolderDto } from 'folder/dto/folder.request.dto';
 import { Folder, FolderKind } from 'folder/folder.entity';
 import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { DrizzleDB, InjectDrizzle } from 'db/drizzle';
+import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 
 export interface CreateFolderParams {
   title: string;
@@ -24,49 +32,62 @@ export interface CheckDuplicateParams {
   userId: string;
 }
 
-/** SQLite에 저장된 UTC 문자열('YYYY-MM-DD HH:MM:SS.SSS')을 Date로 */
-function parseSqliteUtc(value: string): Date {
-  return new Date(value.replace(' ', 'T') + 'Z');
-}
+/** 1단 사이드바 항목: 시리즈는 children(책)을 갖고, 단독 책은 빈 children */
+export type LibraryItem = DrizzleFolder & { children: DrizzleFolder[] };
+/** 2단 사이드바 항목: 챕터 + 그 안의 문서 */
+export type ChapterWithDocs = DrizzleFolder & { documents: DrizzleDocument[] };
 
 @Injectable()
 export class FolderService {
   constructor(
+    @InjectDrizzle() private readonly db: DrizzleDB,
+    // 아래 둘은 생성/수정(3b, 3c)을 바꿀 때까지 유지
     @InjectRepository(Folder)
     private readonly folderRepository: Repository<Folder>,
-    @InjectRepository(Docu)
-    private readonly docuRepository: Repository<Docu>,
     private readonly dataSource: DataSource,
   ) {}
 
   /** 1단 목록의 책들에 대해 bookId → 마지막 작업 시각 */
-  async getBookLastEditedMap(topLevel: Folder[]): Promise<Map<number, Date>> {
+  getBookLastEditedMap(topLevel: LibraryItem[]): Map<number, Date> {
     const books = topLevel.flatMap((f) =>
       f.kind === FolderKind.BOOK
         ? [f]
-        : (f.children ?? []).filter((c) => c.kind === FolderKind.BOOK),
+        : f.children.filter((c) => c.kind === FolderKind.BOOK),
     );
 
     // 기본값: 책 자체의 updatedAt
     const result = new Map<number, Date>(books.map((b) => [b.id, b.updatedAt]));
     if (books.length === 0) return result; // IN () 은 SQL 에러라 미리 반환
 
-    const rows = await this.docuRepository
-      .createQueryBuilder('d')
-      .innerJoin(Folder, 'c', 'c.id = d.chapterId AND c.deletedAt IS NULL')
-      .select('c.parentId', 'bookId')
-      .addSelect('MAX(d.updatedAt)', 'lastEditedAt')
-      .where('c.parentId IN (:...bookIds)', {
-        bookIds: books.map((b) => b.id),
+    // 책별로 (휴지통 아닌 챕터의) 휴지통 아닌 문서 중 가장 최근 수정 시각
+    const rows = this.db
+      .select({
+        bookId: folders.parentId,
+        lastEditedAt: max(documents.updatedAt), // 스키마의 datetime 타입이라 Date로 나옴
       })
-      .andWhere('d.deletedAt IS NULL')
-      .groupBy('c.parentId')
-      .getRawMany<{ bookId: number; lastEditedAt: string }>();
+      .from(documents)
+      .innerJoin(
+        folders,
+        and(eq(folders.id, documents.chapterId), isNull(folders.deletedAt)),
+      )
+      .where(
+        and(
+          inArray(
+            folders.parentId,
+            books.map((b) => b.id),
+          ),
+          isNull(documents.deletedAt),
+        ),
+      )
+      .groupBy(folders.parentId)
+      .all();
 
     for (const row of rows) {
-      const docTime = parseSqliteUtc(row.lastEditedAt);
+      if (row.bookId === null || row.lastEditedAt === null) continue;
       const current = result.get(row.bookId);
-      if (!current || docTime > current) result.set(row.bookId, docTime);
+      if (!current || row.lastEditedAt > current) {
+        result.set(row.bookId, row.lastEditedAt);
+      }
     }
     return result;
   }
@@ -74,42 +95,50 @@ export class FolderService {
   /**
    * 1. 시리즈, 책 리스트 조회
    */
-  async getSeriesAndSingleBookList(userId: string): Promise<Folder[]> {
-    const [seriesList, singleBookList] = await Promise.all([
-      // Series + 바로 아래 Book
-      this.folderRepository.find({
-        where: {
-          userId,
-          kind: FolderKind.SERIES,
-          parent: IsNull(), // null이면 TypeORM 오류나네...
+  getSeriesAndSingleBookList(userId: string): LibraryItem[] {
+    // Series + 바로 아래 자식(책) — 휴지통 제외, sortOrder 순, 동점이면 id 순
+    const seriesList = this.db.query.folders
+      .findMany({
+        where: and(
+          eq(folders.userId, userId),
+          eq(folders.kind, FolderKind.SERIES),
+          isNull(folders.parentId),
+          isNull(folders.deletedAt),
+        ),
+        with: {
+          children: {
+            where: (child, { isNull }) => isNull(child.deletedAt),
+            orderBy: (child) => [asc(child.sortOrder), asc(child.id)],
+          },
         },
-        relations: {
-          children: true,
-        },
-        order: { sortOrder: 'ASC', children: { sortOrder: 'ASC' } },
-      }),
+        orderBy: [asc(folders.sortOrder), asc(folders.id)],
+      })
+      .sync(); // db.query 동기로 받을 때. better-sqlite3 트랜잭션이 동기니까 나중에 트랜잭션으로 쓰려고 동기로 만듦
 
-      // Root에 있는 단독 Book
-      this.folderRepository.find({
-        where: {
-          userId,
-          kind: FolderKind.BOOK,
-          parent: IsNull(),
-        },
-        order: { sortOrder: 'ASC' },
-      }),
-    ]);
+    // Root에 있는 단독 Book (자식은 안 불러오므로 빈 배열로 모양만 맞춤)
+    const singleBookList = this.db
+      .select()
+      .from(folders)
+      .where(
+        and(
+          eq(folders.userId, userId),
+          eq(folders.kind, FolderKind.BOOK),
+          isNull(folders.parentId),
+          isNull(folders.deletedAt),
+        ),
+      )
+      .orderBy(asc(folders.sortOrder), asc(folders.id))
+      .all()
+      .map((book) => ({ ...book, children: [] }));
+
     return [...seriesList, ...singleBookList];
   }
 
   /**
    * 2. 챕터, 문서 리스트 조회
    */
-  async getChapterAndDocList(
-    bookId: number,
-    userId: string,
-  ): Promise<Folder[]> {
-    const exists = await this.existsFolder({
+  getChapterAndDocList(bookId: number, userId: string): ChapterWithDocs[] {
+    const exists = this.existsFolder({
       folderId: bookId,
       kind: FolderKind.BOOK,
       userId,
@@ -119,17 +148,23 @@ export class FolderService {
       throw new NotFoundException(`책(ID: ${bookId})을 찾을 수 없습니다.`);
     }
 
-    return this.folderRepository.find({
-      where: {
-        parentId: bookId,
-        kind: FolderKind.CHAPTER,
-        userId,
-      },
-      relations: {
-        documents: true,
-      },
-      order: { sortOrder: 'ASC', documents: { sortOrder: 'ASC' } },
-    });
+    return this.db.query.folders
+      .findMany({
+        where: and(
+          eq(folders.parentId, bookId),
+          eq(folders.kind, FolderKind.CHAPTER),
+          eq(folders.userId, userId),
+          isNull(folders.deletedAt),
+        ),
+        with: {
+          documents: {
+            where: (doc, { isNull }) => isNull(doc.deletedAt),
+            orderBy: (doc) => [asc(doc.sortOrder), asc(doc.id)],
+          },
+        },
+        orderBy: [asc(folders.sortOrder), asc(folders.id)],
+      })
+      .sync();
   }
 
   /**
@@ -327,7 +362,7 @@ export class FolderService {
   /**
    * 폴더 존재 여부 확인 메서드
    */
-  async existsFolder({
+  existsFolder({
     folderId,
     kind,
     userId,
@@ -335,8 +370,21 @@ export class FolderService {
     folderId: number;
     kind: FolderKind;
     userId: string;
-  }): Promise<boolean> {
-    return await this.folderRepository.existsBy({ id: folderId, kind, userId });
+  }): boolean {
+    const row = this.db
+      .select({ id: folders.id })
+      .from(folders)
+      .where(
+        and(
+          eq(folders.id, folderId),
+          eq(folders.kind, kind),
+          eq(folders.userId, userId),
+          isNull(folders.deletedAt),
+        ),
+      )
+      .get();
+
+    return row !== undefined;
   }
 
   /**
