@@ -121,7 +121,62 @@ record(
   await req("PATCH", `/documents/${id}`, { chapterId: 999999 }),
 );
 
-// 4) 휴지통
+// 4) EPUB 메타데이터 (책은 비어 있는 값을 시리즈에서 물려받음)
+const series = library.find(
+  (x) => x.kind === "series" && x.books.some((b) => b.id === bookId),
+);
+const meta = (await req("GET", `/folders/${bookId}/metadata`)).body;
+record("메타데이터 조회: 책", { status: 200, body: meta });
+if (series)
+  record(
+    "메타데이터 조회: 시리즈",
+    await req("GET", `/folders/${series.id}/metadata`),
+  );
+
+const libBefore = JSON.stringify((await req("GET", "/library")).body);
+await sleep(1100);
+record(
+  "메타데이터 수정: 바뀐 것 없음",
+  await req("PATCH", `/folders/${bookId}/metadata`, { author: meta.author }),
+);
+check(
+  "책 lastEditedAt 그대로",
+  JSON.stringify((await req("GET", "/library")).body) === libBefore,
+);
+
+record(
+  "메타데이터 수정: 저자",
+  await req("PATCH", `/folders/${bookId}/metadata`, {
+    author: "쓰기비교-저자",
+    language: "en",
+  }),
+);
+record(
+  "메타데이터 수정: 저자 비우기(시리즈 값 상속)",
+  await req("PATCH", `/folders/${bookId}/metadata`, { author: null }),
+);
+if (series) {
+  record(
+    "메타데이터 수정: 시리즈 설명",
+    await req("PATCH", `/folders/${series.id}/metadata`, {
+      description: "쓰기비교-시리즈설명",
+    }),
+  );
+  record(
+    "시리즈 수정 후 책 조회",
+    await req("GET", `/folders/${bookId}/metadata`),
+  );
+}
+record(
+  "메타데이터 수정: 챕터(400)",
+  await req("PATCH", `/folders/${chA}/metadata`, { author: "x" }),
+);
+record(
+  "메타데이터 수정: 없는 폴더",
+  await req("PATCH", "/folders/999999/metadata", { author: "x" }),
+);
+
+// 5) 휴지통
 record("휴지통으로", await req("DELETE", `/documents/${id}`));
 record("휴지통 문서 조회", await req("GET", `/documents/${id}`));
 record(

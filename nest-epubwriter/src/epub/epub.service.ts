@@ -5,36 +5,46 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 import epub, { Chapter, Options } from 'epub-gen-memory';
 import {
   EpubMetaDto,
   ResolvedEpubMetaDto,
   UpdateEpubMetaDto,
 } from 'epub/dto/epub-metadata.dto';
-import { Folder, FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder.entity';
 import { marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
-import { Repository } from 'typeorm';
+import { DrizzleDB, InjectDrizzle } from 'db/drizzle';
+import { Folder, folders, NewFolder } from 'db/schema';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 
 @Injectable()
 export class EpubService {
-  constructor(
-    @InjectRepository(Folder)
-    private readonly folderRepository: Repository<Folder>,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
   private readonly logger = new Logger(EpubService.name);
+
+  // 내 폴더 하나 (휴지통 제외) — TypeORM findOneBy가 자동으로 붙이던 deletedAt 조건을 직접
+  private findActiveFolder(id: number, userId: string): Folder | undefined {
+    return this.db
+      .select()
+      .from(folders)
+      .where(
+        and(
+          eq(folders.id, id),
+          eq(folders.userId, userId),
+          isNull(folders.deletedAt),
+        ),
+      )
+      .get();
+  }
 
   // epub metadata 조회
   async getEpubMetadata(
     folderId: number,
     userId: string,
   ): Promise<EpubMetaDto> {
-    const folder = await this.folderRepository.findOneBy({
-      id: folderId,
-      userId,
-    });
+    const folder = this.findActiveFolder(folderId, userId);
 
     if (!folder) {
       throw new NotFoundException('폴더를 찾을 수 없습니다.');
@@ -46,7 +56,7 @@ export class EpubService {
       );
     }
 
-    const resolved = await this.resolveEpubMetadata(folder, userId);
+    const resolved = this.resolveEpubMetadata(folder, userId);
 
     return {
       title: folder.title,
@@ -63,10 +73,7 @@ export class EpubService {
     dto: UpdateEpubMetaDto,
     userId: string,
   ): Promise<EpubMetaDto> {
-    const folder = await this.folderRepository.findOneBy({
-      id,
-      userId,
-    });
+    const folder = this.findActiveFolder(id, userId);
 
     if (!folder) {
       throw new NotFoundException('폴더를 찾을 수 없습니다.');
@@ -78,31 +85,38 @@ export class EpubService {
       );
     }
 
-    if (dto.author !== undefined) {
-      folder.author = dto.author;
+    // 실제로 바뀌는 값만 (바뀐 게 없으면 UPDATE 안 함 → updatedAt 그대로)
+    const changes: Partial<NewFolder> = {};
+    if (dto.author !== undefined && dto.author !== folder.author) {
+      changes.author = dto.author;
     }
 
-    if (dto.publisher !== undefined) {
-      folder.publisher = dto.publisher;
+    if (dto.publisher !== undefined && dto.publisher !== folder.publisher) {
+      changes.publisher = dto.publisher;
     }
 
-    if (dto.description !== undefined) {
-      folder.description = dto.description;
+    if (
+      dto.description !== undefined &&
+      dto.description !== folder.description
+    ) {
+      changes.description = dto.description;
     }
 
-    if (dto.language !== undefined) {
-      folder.language = dto.language;
+    if (dto.language !== undefined && dto.language !== folder.language) {
+      changes.language = dto.language;
     }
 
-    await this.folderRepository.save(folder);
+    if (Object.keys(changes).length > 0) {
+      this.db.update(folders).set(changes).where(eq(folders.id, id)).run();
+    }
 
     return this.getEpubMetadata(folder.id, userId);
   }
 
-  private async resolveEpubMetadata(
+  private resolveEpubMetadata(
     folder: Folder,
     userId: string,
-  ): Promise<ResolvedEpubMetaDto> {
+  ): ResolvedEpubMetaDto {
     if (folder.kind === FolderKind.SERIES) {
       return {
         title: folder.title,
@@ -114,13 +128,10 @@ export class EpubService {
     }
 
     if (folder.kind === FolderKind.BOOK) {
-      const series = folder.parentId
-        ? await this.folderRepository.findOneBy({
-            id: folder.parentId,
-            userId,
-            kind: FolderKind.SERIES,
-          })
-        : null;
+      const parent = folder.parentId
+        ? this.findActiveFolder(folder.parentId, userId)
+        : undefined;
+      const series = parent?.kind === FolderKind.SERIES ? parent : undefined;
 
       return {
         title: folder.title,
@@ -169,15 +180,24 @@ export class EpubService {
     bookId: number,
     userId: string,
   ): Promise<{ buffer: Buffer; title: string }> {
-    const book = await this.folderRepository.findOne({
-      where: {
-        id: bookId,
-        userId,
-        kind: FolderKind.BOOK,
-      },
-      relations: { children: { documents: true } },
-      order: {
-        children: { sortOrder: 'ASC', documents: { sortOrder: 'ASC' } },
+    const book = await this.db.query.folders.findFirst({
+      where: and(
+        eq(folders.id, bookId),
+        eq(folders.userId, userId),
+        eq(folders.kind, FolderKind.BOOK),
+        isNull(folders.deletedAt),
+      ),
+      with: {
+        children: {
+          where: (chapter, { isNull }) => isNull(chapter.deletedAt),
+          orderBy: (chapter) => [asc(chapter.sortOrder), asc(chapter.id)],
+          with: {
+            documents: {
+              where: (doc, { isNull }) => isNull(doc.deletedAt),
+              orderBy: (doc) => [asc(doc.sortOrder), asc(doc.id)],
+            },
+          },
+        },
       },
     });
 
@@ -185,14 +205,14 @@ export class EpubService {
       throw new NotFoundException('책을 찾을 수 없습니다.');
     }
 
-    const chapters = book.children ?? [];
+    const chapters = book.children;
     if (chapters.length === 0) {
       throw new BadRequestException(
         '챕터가 없는 책은 EPUB으로 만들 수 없습니다.',
       );
     }
 
-    const metadata = await this.resolveEpubMetadata(book, userId);
+    const metadata = this.resolveEpubMetadata(book, userId);
 
     // 챕터 표지 섹션 → 그 챕터의 문서 섹션들 순서로 평평하게 나열
     const sections: Chapter[] = [];
@@ -202,7 +222,7 @@ export class EpubService {
         content: `<div class="chapter-cover"><h1 class="chapter-title">${this.escapeHtml(chapter.title)}</h1></div>`,
       });
 
-      for (const doc of chapter.documents ?? []) {
+      for (const doc of chapter.documents) {
         const body = this.stripLeadingTitleHeading(
           doc.content ?? '',
           doc.title,
