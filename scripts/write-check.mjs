@@ -244,4 +244,77 @@ record("휴지통 책 EPUB", {
 record("휴지통 책 안 문서 조회", await req("GET", `/documents/${doc.body.id}`));
 record("서재 (휴지통 책 빠짐)", await req("GET", "/library"));
 
+// 7) 폴더 생성 규칙 (중복 이름, 부모 종류, 휴지통 부모, 휴지통 형제와 같은 이름)
+const newSeries = await req("POST", "/series", { title: "쓰기비교-시리즈" });
+record("시리즈 생성", newSeries);
+record(
+  "시리즈 생성: 같은 이름(409)",
+  await req("POST", "/series", { title: "쓰기비교-시리즈" }),
+);
+const seriesBook = await req("POST", "/books", {
+  title: "쓰기비교-시리즈책",
+  parentSeriesId: newSeries.body.id,
+});
+record("시리즈 안에 책 생성", seriesBook);
+record(
+  "시리즈 안에 책 생성: 같은 이름(409)",
+  await req("POST", "/books", {
+    title: "쓰기비교-시리즈책",
+    parentSeriesId: newSeries.body.id,
+  }),
+);
+record(
+  "책 생성: 부모가 시리즈 아님(400)",
+  await req("POST", "/books", {
+    title: "x",
+    parentSeriesId: seriesBook.body.id,
+  }),
+);
+record(
+  "책 생성: 없는 부모(404)",
+  await req("POST", "/books", { title: "x", parentSeriesId: 999999 }),
+);
+record(
+  "챕터 생성: 부모가 책 아님(400)",
+  await req("POST", "/chapters", {
+    title: "x",
+    parentBookId: newSeries.body.id,
+  }),
+);
+record(
+  "챕터 생성: 없는 부모(404)",
+  await req("POST", "/chapters", { title: "x", parentBookId: 999999 }),
+);
+record(
+  "챕터 생성",
+  await req("POST", "/chapters", {
+    title: "쓰기비교-새챕터",
+    parentBookId: seriesBook.body.id,
+  }),
+);
+record(
+  "챕터 생성: 같은 이름(409)",
+  await req("POST", "/chapters", {
+    title: "쓰기비교-새챕터",
+    parentBookId: seriesBook.body.id,
+  }),
+);
+
+record(
+  "시리즈 휴지통으로",
+  await req("DELETE", `/series/${newSeries.body.id}`),
+);
+record(
+  "휴지통 시리즈 안에 책 생성(404)",
+  await req("POST", "/books", {
+    title: "x",
+    parentSeriesId: newSeries.body.id,
+  }),
+);
+record(
+  "휴지통 시리즈와 같은 이름으로 다시 생성",
+  await req("POST", "/series", { title: "쓰기비교-시리즈" }),
+);
+record("서재 (생성 후)", await req("GET", "/library"));
+
 console.log(out.join("\n"));

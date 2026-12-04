@@ -15,14 +15,14 @@ import {
 import { EpubService } from 'epub/epub.service';
 import { UpdateFolderDto } from 'folder/dto/folder.request.dto';
 import { Folder, FolderKind } from 'folder/folder.entity';
-import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
-import { DrizzleDB, InjectDrizzle } from 'db/drizzle';
+import { DataSource, Repository } from 'typeorm';
+import { DrizzleDB, DrizzleExecutor, InjectDrizzle } from 'db/drizzle';
 import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 
 export interface CreateFolderParams {
   title: string;
   kind: FolderKind;
-  parent: Folder | null;
+  parentId: number | null;
   userId: string;
 }
 
@@ -170,18 +170,15 @@ export class FolderService {
   /**
    * 1. 최상위 시리즈 생성
    */
-  async createSeries(title: string, userId: string): Promise<Folder> {
-    return this.dataSource.transaction(async (manager) => {
-      await this.checkDuplicateTitleWithManager(manager, {
-        userId,
-        parentId: null,
-        title,
-      });
+  createSeries(title: string, userId: string): DrizzleFolder {
+    // better-sqlite3용 Drizzle 트랜잭션은 동기 콜백만 받는다 (async 금지)
+    return this.db.transaction((tx) => {
+      this.assertNoDuplicateTitle(tx, { userId, parentId: null, title });
 
-      return this.createFolderWithManager(manager, {
+      return this.insertFolder(tx, {
         title,
         kind: FolderKind.SERIES,
-        parent: null,
+        parentId: null,
         userId,
       });
     });
@@ -190,18 +187,15 @@ export class FolderService {
   /**
    * 2. Book 생성
    */
-  async createBook(
+  createBook(
     title: string,
     parentSeriesId: number | null,
     userId: string,
-  ): Promise<Folder> {
-    return this.dataSource.transaction(async (manager) => {
-      let parent: Folder | null = null;
-
+  ): DrizzleFolder {
+    return this.db.transaction((tx) => {
       if (parentSeriesId != null) {
-        parent = await manager.findOne(Folder, {
-          where: { id: parentSeriesId, userId },
-        });
+        // 여긴 왜 !== 가 아니지 (애당초 오타였을까)
+        const parent = this.findActiveFolder(tx, parentSeriesId, userId);
 
         if (!parent) {
           throw new NotFoundException('부모 시리즈를 찾을 수 없습니다.');
@@ -214,16 +208,16 @@ export class FolderService {
         }
       }
 
-      await this.checkDuplicateTitleWithManager(manager, {
+      this.assertNoDuplicateTitle(tx, {
         userId,
         parentId: parentSeriesId,
         title,
       });
 
-      return this.createFolderWithManager(manager, {
+      return this.insertFolder(tx, {
         title,
         kind: FolderKind.BOOK,
-        parent,
+        parentId: parentSeriesId,
         userId,
       });
     });
@@ -232,15 +226,13 @@ export class FolderService {
   /**
    * 3. Chapter 생성
    */
-  async createChapter(
+  createChapter(
     title: string,
     parentBookId: number,
     userId: string,
-  ): Promise<Folder> {
-    return this.dataSource.transaction(async (manager) => {
-      const parent = await manager.findOne(Folder, {
-        where: { id: parentBookId, userId },
-      });
+  ): DrizzleFolder {
+    return this.db.transaction((tx) => {
+      const parent = this.findActiveFolder(tx, parentBookId, userId);
 
       if (!parent) {
         throw new NotFoundException('부모 책을 찾을 수 없습니다.');
@@ -252,87 +244,108 @@ export class FolderService {
         );
       }
 
-      await this.checkDuplicateTitleWithManager(manager, {
+      this.assertNoDuplicateTitle(tx, {
         userId,
         parentId: parentBookId,
         title,
       });
 
-      return this.createFolderWithManager(manager, {
+      return this.insertFolder(tx, {
         title,
         kind: FolderKind.CHAPTER,
-        parent,
+        parentId: parentBookId,
         userId,
       });
     });
   }
 
   /**
-   * --- Private Helpers (EntityManager 사용) ---
+   * --- Private Helpers (db 또는 tx를 받아서 사용) ---
+   * TypeORM이 자동으로 붙이던 "deletedAt IS NULL"을 모두 직접 붙인다
    */
-  private async createFolderWithManager(
-    manager: EntityManager,
-    { title, kind, parent, userId }: CreateFolderParams,
-  ): Promise<Folder> {
-    const parentId = parent ? parent.id : null;
 
-    // 트랜잭션 내에서 다음 sortOrder 계산
-    const nextSortOrder = await this.getNextSortOrderWithManager(
-      manager,
-      userId,
-      parentId,
-    );
-
-    const folder = manager.create(Folder, {
-      title,
-      kind,
-      userId,
-      parentId: parent?.id ?? null, // parent 객체 대신 FK 값
-      sortOrder: nextSortOrder,
-    });
-
-    return manager.save(folder);
+  // parentId가 null이면 "IS NULL", 아니면 "= ?" (SQL에서 = NULL은 항상 거짓이라 구분 필요)
+  private sameParent(parentId: number | null) {
+    return parentId === null
+      ? isNull(folders.parentId)
+      : eq(folders.parentId, parentId);
   }
 
-  private async getNextSortOrderWithManager(
-    manager: EntityManager,
+  private findActiveFolder(
+    exec: DrizzleExecutor,
+    id: number,
+    userId: string,
+  ): DrizzleFolder | undefined {
+    return exec
+      .select()
+      .from(folders)
+      .where(
+        and(
+          eq(folders.id, id),
+          eq(folders.userId, userId),
+          isNull(folders.deletedAt),
+        ),
+      )
+      .get();
+  }
+
+  private insertFolder(
+    exec: DrizzleExecutor,
+    { title, kind, parentId, userId }: CreateFolderParams,
+  ): DrizzleFolder {
+    return exec
+      .insert(folders)
+      .values({
+        title,
+        kind,
+        userId,
+        parentId,
+        sortOrder: this.nextSortOrder(exec, userId, parentId),
+      })
+      .returning()
+      .get();
+  }
+
+  // 같은 부모 아래(휴지통 제외)에서 가장 큰 sortOrder + 1
+  private nextSortOrder(
+    exec: DrizzleExecutor,
     userId: string,
     parentId: number | null,
-  ): Promise<number> {
-    const query = manager
-      .createQueryBuilder(Folder, 'folder')
-      .select('MAX(folder.sortOrder)', 'max')
-      .where('folder.userId = :userId', { userId });
+  ): number {
+    const row = exec
+      .select({ max: max(folders.sortOrder) })
+      .from(folders)
+      .where(
+        and(
+          eq(folders.userId, userId),
+          this.sameParent(parentId),
+          isNull(folders.deletedAt),
+        ),
+      )
+      .get();
 
-    if (parentId === null) {
-      query.andWhere('folder.parentId IS NULL');
-    } else {
-      query.andWhere('folder.parentId = :parentId', { parentId });
-    }
-
-    const result = await query.getRawOne<{ max: number | null }>();
-
-    return (result?.max ?? 0) + 1;
+    return (row?.max ?? 0) + 1;
   }
 
-  private async checkDuplicateTitleWithManager(
-    manager: EntityManager,
+  // 같은 부모 아래(휴지통 제외)에 같은 이름이 있으면 409
+  private assertNoDuplicateTitle(
+    exec: DrizzleExecutor,
     { userId, parentId, title }: CheckDuplicateParams,
-  ): Promise<void> {
-    const query = manager
-      .createQueryBuilder(Folder, 'folder')
-      .where('folder.userId = :userId', { userId })
-      .andWhere('folder.title = :title', { title });
+  ): void {
+    const duplicate = exec
+      .select({ id: folders.id })
+      .from(folders)
+      .where(
+        and(
+          eq(folders.userId, userId),
+          eq(folders.title, title),
+          this.sameParent(parentId),
+          isNull(folders.deletedAt),
+        ),
+      )
+      .get();
 
-    if (parentId === null) {
-      query.andWhere('folder.parentId IS NULL');
-    } else {
-      query.andWhere('folder.parentId = :parentId', { parentId });
-    }
-
-    const exists = await query.getExists();
-
-    if (exists) {
+    if (duplicate) {
       throw new ConflictException(
         `이미 동일한 이름(${title})의 폴더가 존재합니다.`,
       );

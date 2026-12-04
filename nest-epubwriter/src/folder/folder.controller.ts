@@ -60,7 +60,7 @@ export class FolderController {
   async createSeries(
     @Body() createSeriesDto: CreateSeriesDto,
   ): Promise<SidebarSeriesDto> {
-    const series = await this.folderService.createSeries(
+    const series = this.folderService.createSeries(
       createSeriesDto.title,
       userId,
     );
@@ -71,7 +71,7 @@ export class FolderController {
   async createBook(
     @Body() createBookDto: CreateBookDto,
   ): Promise<SidebarBookDto> {
-    const book = await this.folderService.createBook(
+    const book = this.folderService.createBook(
       createBookDto.title,
       createBookDto.parentSeriesId ?? null,
       userId,
@@ -84,7 +84,7 @@ export class FolderController {
   async createChapter(
     @Body() createChapterDto: CreateChapterDto,
   ): Promise<SidebarChapterDto> {
-    const chapter = await this.folderService.createChapter(
+    const chapter = this.folderService.createChapter(
       createChapterDto.title,
       createChapterDto.parentBookId,
       userId,
