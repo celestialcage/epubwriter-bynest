@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+// 쓰기 API(생성·수정·이동·휴지통)를 정해진 순서로 보내고 결과를 텍스트로 출력한다.
+// 직접 실행하지 말고 scripts/compare-writes.sh 가 임시 서버 두 대에 각각 돌린다.
+//
+//   node scripts/write-check.mjs http://localhost:3031/api > old.txt
+//
+// ⚠️ 실제로 데이터를 바꾸는 스크립트라서, 3010(운영) 포트로는 실행을 거부한다.
+
+const BASE = process.argv[2];
+if (!BASE) {
+  console.error("사용법: node scripts/write-check.mjs <API 주소>");
+  process.exit(1);
+}
+if (new URL(BASE).port === "3010") {
+  console.error("3010은 운영 서버 포트라서 실행하지 않습니다.");
+  process.exit(1);
+}
+
+const out = [];
+const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g;
+
+async function req(method, path, body) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body && JSON.stringify(body),
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = text;
+  }
+  return { status: res.status, body: json };
+}
+
+// 시각은 두 서버가 몇 초 차이로 돌기 때문에 <time>으로 바꿔서 기록
+function record(name, res) {
+  out.push(`${name}\n  ${JSON.stringify(res).replace(ISO_TIME, "<time>")}`);
+}
+function check(name, ok) {
+  out.push(`  ✔ ${name}: ${ok}`);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 1) 테스트에 쓸 ID를 실제 데이터에서 고른다 (두 서버의 DB가 같은 복사본이라 같은 ID가 나옴)
+const library = (await req("GET", "/library")).body;
+const books = library.flatMap((x) => (x.kind === "series" ? x.books : [x]));
+let bookId;
+let chapters = [];
+for (const b of books) {
+  const list = (await req("GET", `/books/${b.id}/chapters`)).body;
+  if (list.length > chapters.length) {
+    bookId = b.id;
+    chapters = list;
+  }
+  if (chapters.length >= 2) break;
+}
+if (chapters.length === 0) {
+  console.error("챕터가 있는 책이 없어서 테스트할 수 없습니다.");
+  process.exit(1);
+}
+const chA = chapters[0].id;
+const chB = chapters[1]?.id; // 챕터가 하나뿐이면 이동 테스트는 건너뜀
+out.push(
+  `# 사용한 ID: book=${bookId}, chapterA=${chA}, chapterB=${chB ?? "없음"}`,
+);
+
+// 2) 문서 생성
+const created = await req("POST", "/documents", {
+  title: "쓰기비교-새문서",
+  chapterId: chA,
+});
+record("생성", created);
+const id = created.body.id;
+
+record(
+  "생성: 없는 챕터",
+  await req("POST", "/documents", { title: "x", chapterId: 999999 }),
+);
+record(
+  "생성: 챕터가 아닌 폴더(책)",
+  await req("POST", "/documents", { title: "x", chapterId: bookId }),
+);
+record("조회", await req("GET", `/documents/${id}`));
+
+// 3) 수정 (시각 변화를 보려고 1초 이상 쉰 뒤)
+await sleep(1100);
+const noop = await req("PATCH", `/documents/${id}`, {
+  title: "쓰기비교-새문서",
+});
+record("수정: 바뀐 것 없음", noop);
+check("updatedAt 그대로", noop.body.updatedAt === created.body.updatedAt);
+
+const edited = await req("PATCH", `/documents/${id}`, { content: "본문 수정" });
+record("수정: 내용", edited);
+check("updatedAt 갱신", edited.body.updatedAt !== created.body.updatedAt);
+
+record(
+  "수정: 제목+내용 한 번에",
+  await req("PATCH", `/documents/${id}`, {
+    title: "쓰기비교-제목변경",
+    content: "",
+  }),
+);
+
+if (chB) {
+  record(
+    "수정: 다른 챕터로 이동",
+    await req("PATCH", `/documents/${id}`, { chapterId: chB }),
+  );
+  record("이동한 챕터 목록", await req("GET", `/books/${bookId}/chapters`));
+}
+record(
+  "수정: 없는 문서",
+  await req("PATCH", "/documents/999999", { title: "x" }),
+);
+record(
+  "수정: 없는 챕터로 이동",
+  await req("PATCH", `/documents/${id}`, { chapterId: 999999 }),
+);
+
+// 4) 휴지통
+record("휴지통으로", await req("DELETE", `/documents/${id}`));
+record("휴지통 문서 조회", await req("GET", `/documents/${id}`));
+record(
+  "휴지통 문서 수정",
+  await req("PATCH", `/documents/${id}`, { title: "x" }),
+);
+record(
+  "휴지통 후 새 문서 순서",
+  await req("POST", "/documents", {
+    title: "쓰기비교-다음",
+    chapterId: chB ?? chA,
+  }),
+);
+
+console.log(out.join("\n"));
