@@ -3,7 +3,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 import { Docu } from 'docu/docu.entity';
 import { Folder, FolderKind } from 'folder/folder.entity';
 import { randomUUID } from 'node:crypto';
@@ -14,23 +13,17 @@ import {
   TrashItemDto,
   TrashSeriesDto,
 } from 'trash/dto/trash.response.dto';
-import {
-  DataSource,
-  EntityManager,
-  In,
-  IsNull,
-  Not,
-  Repository,
-} from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
+import { DrizzleDB, InjectDrizzle } from 'db/drizzle';
+import { documents, folders as foldersTable } from 'db/schema';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 
 @Injectable()
 export class TrashService {
   constructor(
+    @InjectDrizzle() private readonly db: DrizzleDB,
+    // 4b, 4c(휴지통 보내기/복원/영구삭제)를 바꿀 때까지 유지
     private readonly dataSource: DataSource,
-    @InjectRepository(Folder)
-    private readonly folderRepository: Repository<Folder>,
-    @InjectRepository(Docu)
-    private readonly docuRepository: Repository<Docu>,
   ) {}
 
   /**
@@ -246,34 +239,37 @@ export class TrashService {
     });
   }
 
-  async getTrashItems(userId: string): Promise<TrashItemDto[]> {
-    const [folders, docs] = await Promise.all([
-      this.folderRepository.find({
-        where: {
-          userId,
-          deletedAt: Not(IsNull()),
-        },
-        withDeleted: true,
-        relations: {
-          parent: true,
-        },
-      }),
+  getTrashItems(userId: string): TrashItemDto[] {
+    // 휴지통에 있는 내 폴더 + 부모 (부모가 휴지통에 있어도 불러옴)
+    // TypeORM의 withDeleted: true = Drizzle에서는 원래 아무 조건도 자동으로 안 붙으니 그냥 조회
+    const folders = this.db.query.folders
+      .findMany({
+        where: and(
+          eq(foldersTable.userId, userId),
+          isNotNull(foldersTable.deletedAt),
+        ),
+        with: { parent: true },
+        orderBy: asc(foldersTable.id),
+      })
+      .sync();
 
-      this.docuRepository.find({
-        where: {
-          deletedAt: Not(IsNull()),
-          chapter: {
-            userId,
-          },
-        },
-        withDeleted: true,
-        relations: {
-          chapter: {
-            parent: true,
-          },
-        },
-      }),
-    ]);
+    // 휴지통에 있는 내 문서 + 챕터 + 챕터의 부모(책)
+    // "챕터가 내 것" 조건은 관계 쿼리 where에서 못 쓰므로 서브쿼리로
+    const myFolderIds = this.db
+      .select({ id: foldersTable.id })
+      .from(foldersTable)
+      .where(eq(foldersTable.userId, userId));
+
+    const docs = this.db.query.documents
+      .findMany({
+        where: and(
+          isNotNull(documents.deletedAt),
+          inArray(documents.chapterId, myFolderIds),
+        ),
+        with: { chapter: { with: { parent: true } } },
+        orderBy: asc(documents.id),
+      })
+      .sync();
 
     // Folder 중 삭제 그룹의 root만
     const rootFolders = folders.filter(

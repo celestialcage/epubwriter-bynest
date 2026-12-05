@@ -102,7 +102,7 @@ grep '✔' "$TMP/new.txt" || true
 
 # 생성 시각은 두 서버가 몇 초 차이로 돌아서 달라질 수 있으니 시각 줄은 빼고 비교
 # (-I를 여러 번 쓰는 건 macOS diff에서도 동작)
-if diff -r -I '"createdAt"' -I '"updatedAt"' -I '"lastEditedAt"' -I '"deletedAt"' \
+if diff -r -I '"createdAt"' -I '"updatedAt"' -I '"lastEditedAt"' -I '"deletedAt"' -I '"deletedGroupId"' \
   "$ROOT/api-snapshots/_cmp-old" "$ROOT/api-snapshots/_cmp-new" >"$TMP/get.diff"; then
   echo "✅ 쓰기 후 GET 응답 동일 (시각 제외)"
 else

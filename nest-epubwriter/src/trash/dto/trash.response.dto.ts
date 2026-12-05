@@ -1,5 +1,30 @@
-import { Docu } from 'docu/docu.entity';
-import { Folder, FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder.entity';
+
+/**
+ * 휴지통 DTO가 읽는 필드만 적은 모양 타입 (TypeORM 엔티티, Drizzle 행 둘 다 맞음)
+ */
+interface TrashParentShape {
+  id: number;
+  title: string;
+}
+
+export interface TrashFolderShape {
+  id: number;
+  title: string;
+  kind: FolderKind | `${FolderKind}`;
+  deletedAt: Date | null;
+  deletedGroupId: string | null;
+  parent?: TrashParentShape | null;
+}
+
+export interface TrashDocuShape {
+  id: number;
+  title: string;
+  chapterId: number;
+  deletedAt: Date | null;
+  deletedGroupId: string | null;
+  chapter?: (TrashParentShape & { parent?: TrashParentShape | null }) | null;
+}
 
 export class TrashDocuDto {
   id!: number;
@@ -15,7 +40,7 @@ export class TrashDocuDto {
   chapterTitle!: string;
   bookTitle!: string;
 
-  static from(entity: Docu): TrashDocuDto {
+  static from(entity: TrashDocuShape): TrashDocuDto {
     if (entity.deletedAt === null) {
       throw new Error(`휴지통에 없는 문서입니다.`);
     }
@@ -65,7 +90,7 @@ export class TrashChapterDto {
   bookId!: number;
   bookTitle!: string;
 
-  static from(entity: Folder): TrashChapterDto {
+  static from(entity: TrashFolderShape): TrashChapterDto {
     if (entity.kind !== FolderKind.CHAPTER) {
       throw new Error(
         `TrashChapterDto로 변환할 수 없습니다. kind=${entity.kind}`,
@@ -92,7 +117,7 @@ export class TrashChapterDto {
 
     dto.id = entity.id;
     dto.title = entity.title;
-    dto.kind = entity.kind;
+    dto.kind = FolderKind.CHAPTER;
     dto.deletedAt = entity.deletedAt;
     dto.deletedGroupId = entity.deletedGroupId;
 
@@ -114,7 +139,7 @@ export class TrashBookDto {
   seriesId!: number | null;
   seriesTitle!: string | null;
 
-  static from(entity: Folder): TrashBookDto {
+  static from(entity: TrashFolderShape): TrashBookDto {
     if (entity.kind !== FolderKind.BOOK) {
       throw new Error(`TrashBookDto로 변환할 수 없습니다. kind=${entity.kind}`);
     }
@@ -133,7 +158,7 @@ export class TrashBookDto {
 
     dto.id = entity.id;
     dto.title = entity.title;
-    dto.kind = entity.kind;
+    dto.kind = FolderKind.BOOK;
     dto.deletedAt = entity.deletedAt;
     dto.deletedGroupId = entity.deletedGroupId;
 
@@ -151,7 +176,7 @@ export class TrashSeriesDto {
   deletedAt!: Date;
   deletedGroupId!: string;
 
-  static from(entity: Folder): TrashSeriesDto {
+  static from(entity: TrashFolderShape): TrashSeriesDto {
     if (entity.kind !== FolderKind.SERIES) {
       throw new Error(
         `TrashSeriesDto로 변환할 수 없습니다. kind=${entity.kind}`,
@@ -172,7 +197,7 @@ export class TrashSeriesDto {
 
     dto.id = entity.id;
     dto.title = entity.title;
-    dto.kind = entity.kind;
+    dto.kind = FolderKind.SERIES;
     dto.deletedAt = entity.deletedAt;
     dto.deletedGroupId = entity.deletedGroupId;
 

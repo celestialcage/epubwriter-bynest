@@ -18,6 +18,8 @@ if (new URL(BASE).port === "3010") {
 
 const out = [];
 const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g;
+// 휴지통 그룹 ID(deletedGroupId)는 보낼 때마다 새 랜덤 UUID라서 가려서 비교
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 async function req(method, path, body) {
   const res = await fetch(BASE + path, {
@@ -37,7 +39,9 @@ async function req(method, path, body) {
 
 // 시각은 두 서버가 몇 초 차이로 돌기 때문에 <time>으로 바꿔서 기록
 function record(name, res) {
-  out.push(`${name}\n  ${JSON.stringify(res).replace(ISO_TIME, "<time>")}`);
+  out.push(
+    `${name}\n  ${JSON.stringify(res).replace(ISO_TIME, "<time>").replace(UUID, "<uuid>")}`,
+  );
 }
 function check(name, ok) {
   out.push(`  ✔ ${name}: ${ok}`);
@@ -367,5 +371,8 @@ record(
   await req("PATCH", "/folders/999999", { title: "x" }),
 );
 record("서재 (이름 변경 후)", await req("GET", "/library"));
+
+// 9) 휴지통 목록 (위에서 보낸 문서·챕터·책·시리즈가 루트 항목만 최신순으로)
+record("휴지통 목록", await req("GET", "/trash"));
 
 console.log(out.join("\n"));
