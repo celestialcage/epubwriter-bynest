@@ -317,4 +317,55 @@ record(
 );
 record("서재 (생성 후)", await req("GET", "/library"));
 
+// 8) 폴더 이름 변경
+const renameTarget = seriesBook.body.id; // 7)에서 만든 시리즈 안 책 (시리즈는 휴지통에 감)
+const liveBookId = bookId; // 1)에서 고른, 살아 있는 책
+const liveChapterId = chA;
+const libBeforeRename = JSON.stringify((await req("GET", "/library")).body);
+await sleep(1100);
+const currentTitle = (await req("GET", "/library")).body
+  .flatMap((x) => (x.kind === "series" ? x.books : [x]))
+  .find((b) => b.id === liveBookId).title;
+record(
+  "이름 변경: 같은 이름",
+  await req("PATCH", `/folders/${liveBookId}`, { title: currentTitle }),
+);
+check(
+  "같은 이름이면 서재 그대로",
+  JSON.stringify((await req("GET", "/library")).body) === libBeforeRename,
+);
+record(
+  "이름 변경: 책",
+  await req("PATCH", `/folders/${liveBookId}`, { title: "쓰기비교-새책이름" }),
+);
+record(
+  "이름 변경: 챕터",
+  await req("PATCH", `/folders/${liveChapterId}`, {
+    title: "쓰기비교-새챕터이름",
+  }),
+);
+const reSeries = (await req("GET", "/library")).body.find(
+  (x) => x.kind === "series",
+);
+if (reSeries)
+  record(
+    "이름 변경: 시리즈",
+    await req("PATCH", `/folders/${reSeries.id}`, {
+      title: "쓰기비교-새시리즈이름",
+    }),
+  );
+record(
+  "이름 변경: 빈 이름(400)",
+  await req("PATCH", `/folders/${liveBookId}`, { title: "   " }),
+);
+record(
+  "이름 변경: 휴지통 폴더(404)",
+  await req("PATCH", `/folders/${renameTarget}`, { title: "x" }),
+);
+record(
+  "이름 변경: 없는 폴더(404)",
+  await req("PATCH", "/folders/999999", { title: "x" }),
+);
+record("서재 (이름 변경 후)", await req("GET", "/library"));
+
 console.log(out.join("\n"));

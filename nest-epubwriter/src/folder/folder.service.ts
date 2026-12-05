@@ -4,18 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Docu } from '../docu/docu.entity'; // 실제 경로로 (why?)
 import {
   documents,
   Document as DrizzleDocument,
   Folder as DrizzleFolder,
   folders,
 } from 'db/schema';
-import { EpubService } from 'epub/epub.service';
-import { UpdateFolderDto } from 'folder/dto/folder.request.dto';
-import { Folder, FolderKind } from 'folder/folder.entity';
-import { DataSource, Repository } from 'typeorm';
+import { FolderKind } from 'folder/folder.entity';
 import { DrizzleDB, DrizzleExecutor, InjectDrizzle } from 'db/drizzle';
 import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 
@@ -39,13 +34,7 @@ export type ChapterWithDocs = DrizzleFolder & { documents: DrizzleDocument[] };
 
 @Injectable()
 export class FolderService {
-  constructor(
-    @InjectDrizzle() private readonly db: DrizzleDB,
-    // 아래 둘은 생성/수정(3b, 3c)을 바꿀 때까지 유지
-    @InjectRepository(Folder)
-    private readonly folderRepository: Repository<Folder>,
-    private readonly dataSource: DataSource,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
   /** 1단 목록의 책들에 대해 bookId → 마지막 작업 시각 */
   getBookLastEditedMap(topLevel: LibraryItem[]): Map<number, Date> {
@@ -353,23 +342,25 @@ export class FolderService {
   }
 
   // 폴더 이름 수정
-  async updateFolderTitle(
-    id: number,
-    userId: string,
-    title: string,
-  ): Promise<Folder> {
-    const folder = await this.folderRepository.findOneBy({
-      id,
-      userId,
-    });
+  // (생성과 달리 같은 부모 아래 이름 중복 검사가 없음 — 기존 동작 유지, 머지 후 정리)
+  updateFolderTitle(id: number, userId: string, title: string): DrizzleFolder {
+    const folder = this.findActiveFolder(this.db, id, userId);
 
     if (!folder) {
       throw new NotFoundException('폴더를 찾을 수 없습니다.');
     }
 
-    folder.title = title;
+    // 같은 이름이면 UPDATE 하지 않음 → updatedAt(서재의 마지막 편집) 그대로
+    if (folder.title === title) {
+      return folder;
+    }
 
-    return this.folderRepository.save(folder);
+    return this.db
+      .update(folders)
+      .set({ title })
+      .where(eq(folders.id, id))
+      .returning()
+      .get();
   }
 
   /**
@@ -404,34 +395,4 @@ export class FolderService {
    * TODO: 순서 변경
    */
   async reorder() {}
-
-  // TODO: 폴더 이동 다시 짜기 - user 검증, kind 검증 들어가야
-  /**
-   * 폴더 이동 (부모 변경)
-   */
-  async moveParent(
-    folderId: number,
-    newParentId: number,
-    userId: string,
-  ): Promise<Folder> {
-    const folder = await this.folderRepository.findOneBy({
-      id: folderId,
-      userId,
-    });
-    if (!folder) throw new NotFoundException('폴더를 찾을 수 없습니다.');
-
-    if (newParentId) {
-      const newParent = await this.folderRepository.findOneBy({
-        id: newParentId,
-        userId,
-      });
-      if (!newParent)
-        throw new NotFoundException('새 부모 폴더를 찾을 수 없습니다.');
-      folder.parent = newParent;
-    } else {
-      folder.parent = null; // 최상위 루트 폴더로 이동
-    }
-
-    return await this.folderRepository.save(folder);
-  }
 }

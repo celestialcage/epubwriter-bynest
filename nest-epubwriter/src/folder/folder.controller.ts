@@ -99,11 +99,7 @@ export class FolderController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateFolderDto,
   ): Promise<SidebarSeriesDto | SidebarBookDto | SidebarChapterDto> {
-    const folder = await this.folderService.updateFolderTitle(
-      id,
-      userId,
-      dto.title,
-    );
+    const folder = this.folderService.updateFolderTitle(id, userId, dto.title);
 
     switch (folder.kind) {
       case FolderKind.SERIES:

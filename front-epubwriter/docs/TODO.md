@@ -35,6 +35,9 @@
 - `ConfigModule.forRoot()`가 `.env`를 읽기 전에 `typeORMConfig`, `NODE_ENV` 체크가 계산됨 → `.env`로 넣은 값은 적용 안 됨. Drizzle 설정 만들 때 같이 정리
 - drizzle-kit 마이그레이션 기준점(baseline)은 머지 후 수정된 schema.ts로 다시 만들 것
 - 테스트 환경(:memory:)에서는 TypeORM과 Drizzle이 서로 다른 메모리 DB를 보게 되므로, 테스트 정비는 TypeORM을 제거한 뒤에 하기
+- 이름 변경에는 같은 부모 아래 이름 중복 검사가 없음 (생성은 409, 변경은 허용) → 머지 후 맞추기
+- moveParent()는 쓰이지 않아서 삭제함 → "폴더 이동 API"는 새로 구현
+- sortOrder 동점은 id 순으로 정렬하기로 함 (3a)
 - (여기에 계속 추가)
 
 ---
