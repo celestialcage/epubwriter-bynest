@@ -19,6 +19,7 @@ import * as schema from './schema';
       useFactory: () => {
         const sqlite = new Database(resolveDbPath());
         if (!isTestEnv) sqlite.pragma('journal_mode = WAL');
+        sqlite.pragma('foreign_keys = ON'); // 영구삭제의 ON DELETE CASCADE에 필요
         return sqlite;
       },
     },
