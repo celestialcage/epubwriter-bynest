@@ -14,9 +14,14 @@ import {
   TrashSeriesDto,
 } from 'trash/dto/trash.response.dto';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
-import { DrizzleDB, InjectDrizzle } from 'db/drizzle';
-import { documents, folders as foldersTable } from 'db/schema';
-import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { DrizzleDB, DrizzleExecutor, InjectDrizzle } from 'db/drizzle';
+import {
+  Document as DrizzleDocument,
+  documents,
+  Folder as DrizzleFolder,
+  folders as foldersTable,
+} from 'db/schema';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 @Injectable()
 export class TrashService {
@@ -29,35 +34,35 @@ export class TrashService {
   /**
    * 문서 단독 삭제
    */
-  async moveDocumentToTrash(id: number, userId: string): Promise<void> {
-    await this.dataSource.transaction(async (em) => {
-      const docu = await em.findOne(Docu, {
-        where: {
-          id,
-          deletedAt: IsNull(),
-          chapter: {
-            userId,
-          },
-        },
-      });
+  moveDocumentToTrash(id: number, userId: string): void {
+    this.db.transaction((tx) => {
+      // 내 문서이고, 문서도 챕터도 휴지통에 있지 않아야 함
+      const docu = tx
+        .select({ id: documents.id })
+        .from(documents)
+        .innerJoin(foldersTable, eq(foldersTable.id, documents.chapterId))
+        .where(
+          and(
+            eq(documents.id, id),
+            isNull(documents.deletedAt),
+            eq(foldersTable.userId, userId),
+            isNull(foldersTable.deletedAt),
+          ),
+        )
+        .get();
 
       if (!docu) {
         throw new NotFoundException(`ID가 ${id}인 문서를 찾을 수 없습니다.`);
       }
 
-      const result = await em.update(
-        Docu,
-        {
-          id: docu.id,
-          deletedAt: IsNull(),
-        },
-        {
-          deletedAt: new Date(),
-          deletedGroupId: randomUUID(),
-        },
-      );
+      const result = tx
+        .update(documents)
+        .set({ deletedAt: new Date(), deletedGroupId: randomUUID() })
+        .where(and(eq(documents.id, docu.id), isNull(documents.deletedAt)))
+        .run();
 
-      if (result.affected !== 1) {
+      // .run()의 changes = 실제로 바뀐 행 수 (TypeORM의 result.affected)
+      if (result.changes !== 1) {
         throw new NotFoundException(`ID가 ${id}인 문서를 찾을 수 없습니다.`);
       }
     });
@@ -66,45 +71,36 @@ export class TrashService {
   /**
    * Chapter + 현재 활성 문서 삭제
    */
-  async moveChapterToTrash(id: number, userId: string): Promise<void> {
-    await this.moveFolderToTrash(id, FolderKind.CHAPTER, userId);
+  moveChapterToTrash(id: number, userId: string): void {
+    this.moveFolderToTrash(id, FolderKind.CHAPTER, userId);
   }
 
   /**
    * Book + 현재 활성 Chapter/Docu 삭제
    */
-  async moveBookToTrash(id: number, userId: string): Promise<void> {
-    await this.moveFolderToTrash(id, FolderKind.BOOK, userId);
+  moveBookToTrash(id: number, userId: string): void {
+    this.moveFolderToTrash(id, FolderKind.BOOK, userId);
   }
 
   /**
    * Series + 현재 활성 Book/Chapter/Docu 삭제
    */
-  async moveSeriesToTrash(id: number, userId: string): Promise<void> {
-    await this.moveFolderToTrash(id, FolderKind.SERIES, userId);
+  moveSeriesToTrash(id: number, userId: string): void {
+    this.moveFolderToTrash(id, FolderKind.SERIES, userId);
   }
 
   /**
    * Series / Book / Chapter 공통 삭제 처리
    */
-  private async moveFolderToTrash(
-    id: number,
-    kind: FolderKind,
-    userId: string,
-  ): Promise<void> {
-    await this.dataSource.transaction(async (em) => {
-      const root = await this.findOwnedActiveFolderOrThrow(
-        em,
-        id,
-        kind,
-        userId,
-      );
+  private moveFolderToTrash(id: number, kind: FolderKind, userId: string) {
+    this.db.transaction((tx) => {
+      const root = this.findOwnedActiveFolderOrThrow(tx, id, kind, userId);
 
       const groupId = randomUUID();
       const deletedAt = new Date();
 
-      const folders: Folder[] = [root];
-      let chapters: Folder[] = [];
+      const targets: DrizzleFolder[] = [root];
+      let chapters: DrizzleFolder[] = [];
 
       switch (kind) {
         case FolderKind.CHAPTER: {
@@ -113,88 +109,94 @@ export class TrashService {
         }
 
         case FolderKind.BOOK: {
-          chapters = await this.findActiveChildren(
-            em,
+          chapters = this.findActiveChildren(
+            tx,
             [root.id],
             FolderKind.CHAPTER,
             userId,
           );
 
-          folders.push(...chapters);
+          targets.push(...chapters);
           break;
         }
 
         case FolderKind.SERIES: {
-          const books = await this.findActiveChildren(
-            em,
+          const books = this.findActiveChildren(
+            tx,
             [root.id],
             FolderKind.BOOK,
             userId,
           );
 
-          const chapterList = await this.findActiveChildren(
-            em,
+          const chapterList = this.findActiveChildren(
+            tx,
             books.map((book) => book.id),
             FolderKind.CHAPTER,
             userId,
           );
 
-          folders.push(...books, ...chapterList);
+          targets.push(...books, ...chapterList);
           chapters = chapterList;
 
           break;
         }
       }
 
-      const docs = await this.findActiveDocs(
-        em,
+      const docs = this.findActiveDocs(
+        tx,
         chapters.map((chapter) => chapter.id),
       );
 
-      // 문서부터 표시
+      // 문서부터 표시 (이미 휴지통에 있는 문서는 원래 그룹 유지)
       if (docs.length > 0) {
-        await em.update(
-          Docu,
-          {
-            id: In(docs.map((doc) => doc.id)),
-            deletedAt: IsNull(),
-          },
-          {
-            deletedAt,
-            deletedGroupId: groupId,
-          },
-        );
-      }
+        tx.update(documents)
+          .set({ deletedAt, deletedGroupId: groupId })
+          .where(
+            and(
+              inArray(
+                documents.id,
+                docs.map((doc) => doc.id),
+              ),
+              isNull(documents.deletedAt),
+            ),
+          )
+          .run();
 
-      // Folder 전체에 같은 삭제 group 지정
-      await em.update(
-        Folder,
-        {
-          id: In(folders.map((folder) => folder.id)),
-          deletedAt: IsNull(),
-        },
-        {
-          deletedAt,
-          deletedGroupId: groupId,
-        },
-      );
+        // Folder 전체에 같은 삭제 group 지정
+        tx.update(foldersTable)
+          .set({ deletedAt, deletedGroupId: groupId })
+          .where(
+            and(
+              inArray(
+                foldersTable.id,
+                targets.map((folder) => folder.id),
+              ),
+              isNull(foldersTable.deletedAt),
+            ),
+          )
+          .run();
+      }
     });
   }
 
-  private async findOwnedActiveFolderOrThrow(
-    em: EntityManager,
+  private findOwnedActiveFolderOrThrow(
+    exec: DrizzleExecutor,
     id: number,
     kind: FolderKind,
     userId: string,
-  ): Promise<Folder> {
-    const folder = await em.findOne(Folder, {
-      where: {
-        id,
-        kind,
-        userId,
-        deletedAt: IsNull(),
-      },
-    });
+  ): DrizzleFolder {
+    const folder = exec
+      .select()
+      .from(foldersTable)
+      .where(
+        and(
+          eq(foldersTable.id, id),
+          eq(foldersTable.kind, kind),
+          eq(foldersTable.userId, userId),
+          isNull(foldersTable.deletedAt),
+        ),
+      )
+      .get();
 
     if (!folder) {
       throw new NotFoundException(`${kind}(ID: ${id})를 찾을 수 없습니다.`);
@@ -203,40 +205,48 @@ export class TrashService {
     return folder;
   }
 
-  private async findActiveChildren(
-    em: EntityManager,
+  private findActiveChildren(
+    exec: DrizzleExecutor,
     parentIds: number[],
     kind: FolderKind,
     userId: string,
-  ): Promise<Folder[]> {
+  ): DrizzleFolder[] {
     if (parentIds.length === 0) {
-      return [];
+      return []; // IN () 은 SQL 에러라 미리 반환
     }
 
-    return em.find(Folder, {
-      where: {
-        parentId: In(parentIds),
-        kind,
-        userId,
-        deletedAt: IsNull(),
-      },
-    });
+    return exec
+      .select()
+      .from(foldersTable)
+      .where(
+        and(
+          inArray(foldersTable.parentId, parentIds),
+          eq(foldersTable.kind, kind),
+          eq(foldersTable.userId, userId),
+          isNull(foldersTable.deletedAt),
+        ),
+      )
+      .all();
   }
 
-  private async findActiveDocs(
-    em: EntityManager,
+  private findActiveDocs(
+    exec: DrizzleExecutor,
     chapterIds: number[],
-  ): Promise<Docu[]> {
+  ): DrizzleDocument[] {
     if (chapterIds.length === 0) {
       return [];
     }
 
-    return em.find(Docu, {
-      where: {
-        chapterId: In(chapterIds),
-        deletedAt: IsNull(),
-      },
-    });
+    return exec
+      .select()
+      .from(documents)
+      .where(
+        and(
+          inArray(documents.chapterId, chapterIds),
+          isNull(documents.deletedAt),
+        ),
+      )
+      .all();
   }
 
   getTrashItems(userId: string): TrashItemDto[] {

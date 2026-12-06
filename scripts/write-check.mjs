@@ -375,4 +375,60 @@ record("서재 (이름 변경 후)", await req("GET", "/library"));
 // 9) 휴지통 목록 (위에서 보낸 문서·챕터·책·시리즈가 루트 항목만 최신순으로)
 record("휴지통 목록", await req("GET", "/trash"));
 
+// 10) 휴지통으로 보내기 규칙
+//     (같은 책 안에서: 문서 하나를 먼저 지운 뒤 책 전체를 지워도, 먼저 지운 문서는 원래 그룹에 남아야 함)
+const tb = await req("POST", "/books", { title: "쓰기비교-휴지통책" });
+const tc1 = await req("POST", "/chapters", {
+  title: "쓰기비교-휴지통챕터1",
+  parentBookId: tb.body.id,
+});
+const tc2 = await req("POST", "/chapters", {
+  title: "쓰기비교-휴지통챕터2",
+  parentBookId: tb.body.id,
+});
+const td1 = await req("POST", "/documents", {
+  title: "쓰기비교-먼저지울문서",
+  chapterId: tc1.body.id,
+});
+const td2 = await req("POST", "/documents", {
+  title: "쓰기비교-남은문서",
+  chapterId: tc1.body.id,
+});
+await req("POST", "/documents", {
+  title: "쓰기비교-챕터2문서",
+  chapterId: tc2.body.id,
+});
+record("문서 휴지통으로", await req("DELETE", `/documents/${td1.body.id}`));
+record(
+  "이미 휴지통인 문서(404)",
+  await req("DELETE", `/documents/${td1.body.id}`),
+);
+record("없는 문서(404)", await req("DELETE", "/documents/999999"));
+record("챕터 휴지통으로", await req("DELETE", `/chapters/${tc2.body.id}`));
+record(
+  "이미 휴지통인 챕터(404)",
+  await req("DELETE", `/chapters/${tc2.body.id}`),
+);
+record(
+  "종류가 틀린 id: 책 id로 챕터 삭제(404)",
+  await req("DELETE", `/chapters/${tb.body.id}`),
+);
+record(
+  "종류가 틀린 id: 챕터 id로 책 삭제(404)",
+  await req("DELETE", `/books/${tc1.body.id}`),
+);
+record("책 휴지통으로", await req("DELETE", `/books/${tb.body.id}`));
+record(
+  "휴지통 책 안 남은 문서 조회(404)",
+  await req("GET", `/documents/${td2.body.id}`),
+);
+const trashAfterMove = await req("GET", "/trash");
+record("휴지통 목록 (문서·챕터·책이 각자 그룹)", trashAfterMove);
+// 시각은 <time>으로 가려서 비교하므로, 밀리초가 저장되는지는 따로 확인
+// (밀리초를 버리면 모든 deletedAt이 .000Z로 끝남)
+check(
+  "deletedAt 밀리초까지 저장",
+  trashAfterMove.body.some((item) => !item.deletedAt.endsWith(".000Z")),
+);
+
 console.log(out.join("\n"));

@@ -94,7 +94,7 @@ export class DocuController {
   // 문서 삭제
   @Delete(':id')
   @HttpCode(204)
-  deleteDocument(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    return this.trashService.moveDocumentToTrash(id, userId);
+  deleteDocument(@Param('id', ParseIntPipe) id: number): void {
+    this.trashService.moveDocumentToTrash(id, userId);
   }
 }

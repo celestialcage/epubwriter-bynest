@@ -7,7 +7,7 @@ import {
   text,
 } from 'drizzle-orm/sqlite-core';
 import { relations, sql } from 'drizzle-orm';
-import { datetime } from 'db/columns';
+import { datetime, datetimeMs } from 'db/columns';
 
 const now = sql`(datetime('now'))`;
 
@@ -29,7 +29,7 @@ export const folders = sqliteTable(
       .default(now)
       .notNull()
       .$onUpdate(() => new Date()),
-    deletedAt: datetime(),
+    deletedAt: datetimeMs(), // 밀리초까지 (TypeORM이 저장해 온 형식)
     deletedGroupId: text({ length: 36 }),
   },
   (table) => [
@@ -64,7 +64,7 @@ export const documents = sqliteTable(
       .default(now)
       .notNull()
       .$onUpdate(() => new Date()),
-    deletedAt: datetime(),
+    deletedAt: datetimeMs(), // 밀리초까지 (TypeORM이 저장해 온 형식)
     deletedGroupId: text({ length: 36 }),
   },
   (table) => [

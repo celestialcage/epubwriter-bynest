@@ -121,19 +121,19 @@ export class FolderController {
   // 삭제 메서드들
   @Delete('series/:id')
   @HttpCode(204)
-  async deleteSeries(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.trashService.moveSeriesToTrash(id, userId);
+  deleteSeries(@Param('id', ParseIntPipe) id: number): void {
+    this.trashService.moveSeriesToTrash(id, userId);
   }
 
   @Delete('books/:id')
   @HttpCode(204)
-  async deleteBook(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.trashService.moveBookToTrash(id, userId);
+  deleteBook(@Param('id', ParseIntPipe) id: number): void {
+    this.trashService.moveBookToTrash(id, userId);
   }
 
   @Delete('chapters/:id')
   @HttpCode(204)
-  async deleteChapter(@Param('id', ParseIntPipe) id: number): Promise<void> {
-    await this.trashService.moveChapterToTrash(id, userId);
+  deleteChapter(@Param('id', ParseIntPipe) id: number): void {
+    this.trashService.moveChapterToTrash(id, userId);
   }
 }
