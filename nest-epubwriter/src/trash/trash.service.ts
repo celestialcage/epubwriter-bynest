@@ -161,21 +161,21 @@ export class TrashService {
             ),
           )
           .run();
-
-        // Folder 전체에 같은 삭제 group 지정
-        tx.update(foldersTable)
-          .set({ deletedAt, deletedGroupId: groupId })
-          .where(
-            and(
-              inArray(
-                foldersTable.id,
-                targets.map((folder) => folder.id),
-              ),
-              isNull(foldersTable.deletedAt),
-            ),
-          )
-          .run();
       }
+
+      // Folder 전체에 같은 삭제 group 지정
+      tx.update(foldersTable)
+        .set({ deletedAt, deletedGroupId: groupId })
+        .where(
+          and(
+            inArray(
+              foldersTable.id,
+              targets.map((folder) => folder.id),
+            ),
+            isNull(foldersTable.deletedAt),
+          ),
+        )
+        .run();
     });
   }
 
