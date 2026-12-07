@@ -36,6 +36,6 @@ async function bootstrap() {
   SwaggerModule.setup('api-docs', app, document); // http://localhost:3000/api-docs 로 접속 가능
 
   app.enableShutdownHooks(); // Ctrl+C 때 onApplicationShutdown 실행(없으면 onApplicationShutdown 호출안함)
-  await app.listen(process.env.PORT ?? 3011);
+  await app.listen(process.env.PORT ?? 3010); // 운영 3010 (개발은 dev-back.sh가 3011로)
 }
 bootstrap();

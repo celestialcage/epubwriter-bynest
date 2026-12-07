@@ -8,6 +8,8 @@ export default defineConfig({
   server: {
     port: 5183,
     proxy: {
+      // 개발 서버(npm run dev) 전용. 개발 백엔드는 dev-back.sh로 3011에 띄워서
+      // 운영 서버(3010)와 절대 섞이지 않게 한다. (운영은 Nest가 빌드된 프론트를 직접 서빙)
       "/api": { target: "http://localhost:3011" }, // /api 접두어 그대로 전달
     },
   },
