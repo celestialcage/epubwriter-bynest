@@ -10,7 +10,7 @@ import {
   Folder as DrizzleFolder,
   folders,
 } from 'db/schema';
-import { FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder-kind';
 import { DrizzleDB, DrizzleExecutor, InjectDrizzle } from 'db/drizzle';
 import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 

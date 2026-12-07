@@ -1,6 +1,4 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { typeORMConfig } from 'configs/typeorm.config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { DocuModule } from './docu/docu.module';
@@ -32,7 +30,6 @@ import { DrizzleModule } from 'db/drizzle.module';
         ]
       : []),
     ScheduleModule.forRoot(), // 스케줄러 모듈 등록
-    TypeOrmModule.forRoot(typeORMConfig), // 서비스 교체가 끝나면 제거
     DrizzleModule,
     DocuModule,
     FolderModule,

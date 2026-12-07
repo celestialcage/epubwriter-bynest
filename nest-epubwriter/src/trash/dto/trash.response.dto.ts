@@ -1,4 +1,4 @@
-import { FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder-kind';
 
 /**
  * 휴지통 DTO가 읽는 필드만 적은 모양 타입 (TypeORM 엔티티, Drizzle 행 둘 다 맞음)

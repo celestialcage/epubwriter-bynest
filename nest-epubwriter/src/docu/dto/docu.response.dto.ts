@@ -1,4 +1,3 @@
-import { Docu } from 'docu/docu.entity';
 import { Document } from 'db/schema';
 
 /** SidebarDocuDto가 읽는 필드만 (TypeORM Docu, Drizzle Document 둘 다 맞음) */
@@ -38,7 +37,7 @@ export class DocuResponseDto {
   chapterId!: number;
 
   // Entity -> DTO 변환 정적 메서드
-  static from(entity: Docu | Document): DocuResponseDto {
+  static from(entity: Document): DocuResponseDto {
     const response = new DocuResponseDto();
     response.id = entity.id;
     response.title = entity.title;

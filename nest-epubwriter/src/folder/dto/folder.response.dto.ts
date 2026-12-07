@@ -1,5 +1,5 @@
 import { DocuShape, SidebarDocuDto } from 'docu/dto/docu.response.dto';
-import { FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder-kind';
 
 /**
  * DTO가 실제로 읽는 필드만 적은 "모양" 타입.

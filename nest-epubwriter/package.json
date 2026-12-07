@@ -28,7 +28,6 @@
     "@nestjs/schedule": "^4.1.2",
     "@nestjs/serve-static": "^4.0.2",
     "@nestjs/swagger": "^7.4.2",
-    "@nestjs/typeorm": "^10.0.2",
     "better-sqlite3": "^12.11.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
@@ -82,9 +81,6 @@
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
-    "transformIgnorePatterns": [
-      "node_modules/(?!@nestjs/typeorm)"
-    ],
     "moduleNameMapper": {
       "^src/(.*)$": "<rootDir>/$1",
       "^(docu|folder)/(.*)$": "<rootDir>/$1/$2"

@@ -26,7 +26,7 @@ Series → Book → Chapter → Document 구조로 문서를 관리하고, 작�
 
 - NestJS
 - TypeScript
-- TypeORM
+- TypeORM -> Drizzle ORM
 - SQLite (better-sqlite3)
 - epub-gen-memory
 - class-validator

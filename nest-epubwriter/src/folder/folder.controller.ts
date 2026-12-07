@@ -23,7 +23,7 @@ import {
   SidebarSeriesDto,
   toFirstSidebarItemDto,
 } from 'folder/dto/folder.response.dto';
-import { FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder-kind';
 import { FolderService } from 'folder/folder.service';
 import { TrashService } from 'trash/trash.service';
 

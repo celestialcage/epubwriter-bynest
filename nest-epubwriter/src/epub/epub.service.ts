@@ -11,7 +11,7 @@ import {
   ResolvedEpubMetaDto,
   UpdateEpubMetaDto,
 } from 'epub/dto/epub-metadata.dto';
-import { FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder-kind';
 import { marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
 import { DrizzleDB, InjectDrizzle } from 'db/drizzle';

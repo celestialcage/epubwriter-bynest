@@ -4,7 +4,7 @@ import {
   UpdateDocuRequest,
 } from 'docu/dto/docu.request.dto';
 import { DocuResponseDto } from 'docu/dto/docu.response.dto';
-import { FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder-kind';
 import { FolderService } from 'folder/folder.service';
 import { DrizzleDB, InjectDrizzle } from 'db/drizzle';
 import { Document, documents, folders, NewDocument } from 'db/schema';

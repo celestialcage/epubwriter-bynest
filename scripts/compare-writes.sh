@@ -61,7 +61,16 @@ sqlite3 "$SNAPSHOT" ".backup $TMP/db-new/epubwriter.sqlite"
 
 echo "2) 기준($BASE_REF) 빌드 — 임시 worktree에서 (지금 폴더는 건드리지 않음)"
 git -C "$ROOT" worktree add --detach --quiet "$TMP/old" "$BASE_REF"
-ln -s "$NEST/node_modules" "$TMP/old/nest-epubwriter/node_modules"
+
+# 패키지 목록(package-lock.json)이 같으면 지금 node_modules를 빌려 쓰고,
+# 다르면(패키지를 추가/삭제한 커밋과 비교할 때) 기준 쪽에 따로 설치
+if cmp -s "$NEST/package-lock.json" "$TMP/old/nest-epubwriter/package-lock.json"; then
+  ln -s "$NEST/node_modules" "$TMP/old/nest-epubwriter/node_modules"
+else
+  echo "   (패키지 목록이 달라서 기준 버전 의존성을 따로 설치합니다. 1~2분 걸려요)"
+  (cd "$TMP/old/nest-epubwriter" && npm ci --silent >/dev/null 2>&1)
+fi
+
 (cd "$TMP/old/nest-epubwriter" && npx nest build >/dev/null)
 
 echo "3) 지금 코드 빌드"
