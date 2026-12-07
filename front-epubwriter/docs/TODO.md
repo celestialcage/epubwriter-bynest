@@ -15,20 +15,20 @@
 - [x] 자동 백업 (main) — 전환 전에 먼저
 
 ### 교체 (서비스 하나 = 커밋 하나, 끝날 때마다 `api-snapshot.mjs after-xxx`로 diff)
-- [ ] drizzle-orm / drizzle-kit 설치, `drizzle.config.ts`
-- [ ] `drizzle-kit pull`로 `schema.ts` 생성 + 날짜 커스텀 타입 (`'YYYY-MM-DD HH:MM:SS'` UTC 텍스트 유지)
-- [ ] Nest Drizzle provider/모듈 (TypeORM과 잠시 공존)
-- [ ] `docu.service`
-- [ ] `docu-cleanup.service` (지금은 내용이 전부 주석)
-- [ ] `epub.service`
-- [ ] `folder.service`
-- [ ] `trash.service` (트랜잭션 많음 — 화면에서 삭제/복원 직접 해보고 비교)
-- [ ] TypeORM 의존성/엔티티/설정 제거
+- [x] drizzle-orm / drizzle-kit 설치, `drizzle.config.ts`
+- [x] `drizzle-kit pull`로 `schema.ts` 생성 + 날짜 커스텀 타입 (`'YYYY-MM-DD HH:MM:SS'` UTC 텍스트 유지)
+- [x] Nest Drizzle provider/모듈 (TypeORM과 잠시 공존)
+- [x] `docu.service`
+- [x] `docu-cleanup.service` (지금은 내용이 전부 주석)
+- [x] `epub.service`
+- [x] `folder.service`
+- [x] `trash.service` (트랜잭션 많음 — 화면에서 삭제/복원 직접 해보고 비교)
+- [x] TypeORM 의존성/엔티티/설정 제거
 
 ### 머지 전 체크
-- [ ] 포트 3011 → 3010 되돌리기 (`main.ts`, `vite.config.ts`)
-- [ ] 최신 스냅샷으로 `before`(main) / `after`(feat) 마지막 비교
-- [ ] 전환 당일: 운영 서버 종료 → 수동 백업 → Drizzle 빌드 실행 → 이상하면 이전 빌드로 롤백
+- [x] 포트 3011 → 3010 되돌리기 (`main.ts`, `vite.config.ts`)
+- [x] 최신 스냅샷으로 `before`(main) / `after`(feat) 마지막 비교
+- [x] 전환 당일: 운영 서버 종료 → 수동 백업 → Drizzle 빌드 실행 → 이상하면 이전 빌드로 롤백
 
 ### 마이그레이션 중 발견 (나중에 처리할 것 / 궁금한 점)
 - 휴지통 DTO가 데이터 구조에 엄격함: 휴지통 문서의 챕터 연결이 이상하면 `/trash` 전체가 500 (`TrashDocuDto.from`에서 throw)
@@ -58,6 +58,7 @@
 - [ ] 챕터/문서 순서 변경 UI (위아래 버튼 → 나중에 드래그앤드롭)
 - [ ] 폴더 이동 UI
 - [ ] 휴지통 비우기 / 여러 개 선택 UI
+- [ ] 챕터 제목 수정
 
 ---
 
