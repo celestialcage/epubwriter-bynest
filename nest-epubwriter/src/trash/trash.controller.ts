@@ -19,29 +19,27 @@ export class TrashController {
 
   // 휴지통 목록
   @Get()
-  async getTrashItems(
-    /* @CurrentUser() userId: string */
-  ): Promise<TrashItemDto[]> {
+  getTrashItems(/* @CurrentUser() userId: string */): TrashItemDto[] {
     return this.trashService.getTrashItems(userId);
   }
 
   // 복구
   @Post(':groupId/restore')
   @HttpCode(204)
-  async restore(
+  restore(
     @Param('groupId', ParseUUIDPipe) groupId: string,
     /* @CurrentUser() userId: string */
-  ): Promise<void> {
+  ): void {
     return this.trashService.restoreGroup(groupId, userId);
   }
 
   // 영구 삭제
   @Delete(':groupId')
   @HttpCode(204)
-  async hardDelete(
+  hardDelete(
     @Param('groupId', ParseUUIDPipe) groupId: string,
     /* @CurrentUser() userId: string */
-  ): Promise<void> {
+  ): void {
     return this.trashService.hardDeleteGroup(groupId, userId);
   }
 }

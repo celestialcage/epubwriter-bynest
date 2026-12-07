@@ -431,4 +431,94 @@ check(
   trashAfterMove.body.some((item) => !item.deletedAt.endsWith(".000Z")),
 );
 
+// 11) 복원과 영구삭제
+const findGroup = async (kind, id) =>
+  (await req("GET", "/trash")).body.find(
+    (item) => item.kind === kind && item.id === id,
+  )?.deletedGroupId;
+
+const rb = await req("POST", "/books", { title: "쓰기비교-복원책" });
+const rc1 = await req("POST", "/chapters", {
+  title: "쓰기비교-복원챕터1",
+  parentBookId: rb.body.id,
+});
+const rc2 = await req("POST", "/chapters", {
+  title: "쓰기비교-복원챕터2",
+  parentBookId: rb.body.id,
+});
+const rd1 = await req("POST", "/documents", {
+  title: "쓰기비교-따로지운문서",
+  chapterId: rc1.body.id,
+});
+await req("POST", "/documents", {
+  title: "쓰기비교-같이지울문서",
+  chapterId: rc1.body.id,
+});
+const rd3 = await req("POST", "/documents", {
+  title: "쓰기비교-챕터2문서",
+  chapterId: rc2.body.id,
+});
+
+await req("DELETE", `/documents/${rd1.body.id}`); // 문서 먼저 (자기 그룹)
+const gDoc = await findGroup("docu", rd1.body.id);
+await req("DELETE", `/books/${rb.body.id}`); // 그다음 책 전체
+const gBook = await findGroup("book", rb.body.id);
+
+record(
+  "복원: 문서(상위 책이 휴지통, 409)",
+  await req("POST", `/trash/${gDoc}/restore`),
+);
+record("복원: 책", await req("POST", `/trash/${gBook}/restore`));
+record(
+  "복원 후 챕터 목록 (따로 지운 문서는 아직 휴지통)",
+  await req("GET", `/books/${rb.body.id}/chapters`),
+);
+record(
+  "복원: 문서 (이제 상위가 살아 있음)",
+  await req("POST", `/trash/${gDoc}/restore`),
+);
+record(
+  "복원 후 챕터 목록 (문서도 돌아옴)",
+  await req("GET", `/books/${rb.body.id}/chapters`),
+);
+record(
+  "복원: 이미 복원한 그룹(404)",
+  await req("POST", `/trash/${gBook}/restore`),
+);
+
+await req("DELETE", `/chapters/${rc2.body.id}`);
+const gCh2 = await findGroup("chapter", rc2.body.id);
+record("영구삭제: 챕터2", await req("DELETE", `/trash/${gCh2}`));
+record(
+  "영구삭제 후 챕터2 문서 조회(404)",
+  await req("GET", `/documents/${rd3.body.id}`),
+);
+record("영구삭제: 같은 그룹 또(404)", await req("DELETE", `/trash/${gCh2}`));
+
+// 책 안에 따로 지운 문서가 있을 때 책을 영구삭제하면, 그 문서도 같이 사라짐 (CASCADE)
+await req("DELETE", `/documents/${rd1.body.id}`);
+const gDoc2 = await findGroup("docu", rd1.body.id);
+await req("DELETE", `/books/${rb.body.id}`);
+const gBook2 = await findGroup("book", rb.body.id);
+record(
+  "영구삭제: 책 (안에 따로 지운 문서 포함)",
+  await req("DELETE", `/trash/${gBook2}`),
+);
+record(
+  "영구삭제된 책 안의 문서 그룹 복원(404)",
+  await req("POST", `/trash/${gDoc2}/restore`),
+);
+
+record(
+  "없는 그룹 복원(404)",
+  await req("POST", "/trash/11111111-1111-4111-8111-111111111111/restore"),
+);
+record(
+  "없는 그룹 영구삭제(404)",
+  await req("DELETE", "/trash/11111111-1111-4111-8111-111111111111"),
+);
+record("UUID 아닌 그룹(400)", await req("POST", "/trash/not-a-uuid/restore"));
+record("휴지통 목록 (최종)", await req("GET", "/trash"));
+record("서재 (최종)", await req("GET", "/library"));
+
 console.log(out.join("\n"));

@@ -3,8 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Docu } from 'docu/docu.entity';
-import { Folder, FolderKind } from 'folder/folder.entity';
+import { FolderKind } from 'folder/folder.entity';
 import { randomUUID } from 'node:crypto';
 import {
   TrashBookDto,
@@ -13,7 +12,6 @@ import {
   TrashItemDto,
   TrashSeriesDto,
 } from 'trash/dto/trash.response.dto';
-import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { DrizzleDB, DrizzleExecutor, InjectDrizzle } from 'db/drizzle';
 import {
   Document as DrizzleDocument,
@@ -25,11 +23,7 @@ import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 @Injectable()
 export class TrashService {
-  constructor(
-    @InjectDrizzle() private readonly db: DrizzleDB,
-    // 4b, 4c(휴지통 보내기/복원/영구삭제)를 바꿀 때까지 유지
-    private readonly dataSource: DataSource,
-  ) {}
+  constructor(@InjectDrizzle() private readonly db: DrizzleDB) {}
 
   /**
    * 문서 단독 삭제
@@ -322,18 +316,34 @@ export class TrashService {
   }
 
   // 그룹의 폴더와 문서를 불러오고, 내 것이 아니면 404
-  private async loadGroup(em: EntityManager, groupId: string, userId: string) {
-    const folders = await em.find(Folder, {
-      where: { deletedGroupId: groupId, userId },
-      withDeleted: true,
-      relations: { parent: true },
-    });
+  // (휴지통 항목을 다루므로 deletedAt 조건 없이 조회 = TypeORM의 withDeleted: true)
+  private loadGroup(exec: DrizzleExecutor, groupId: string, userId: string) {
+    const folders = exec.query.folders
+      .findMany({
+        where: and(
+          eq(foldersTable.deletedGroupId, groupId),
+          eq(foldersTable.userId, userId),
+        ),
+        with: { parent: true },
+        orderBy: asc(foldersTable.id),
+      })
+      .sync();
 
-    const docs = await em.find(Docu, {
-      where: { deletedGroupId: groupId, chapter: { userId } },
-      withDeleted: true,
-      relations: { chapter: true },
-    });
+    const myFolderIds = exec
+      .select({ id: foldersTable.id })
+      .from(foldersTable)
+      .where(eq(foldersTable.userId, userId));
+
+    const docs = exec.query.documents
+      .findMany({
+        where: and(
+          eq(documents.deletedGroupId, groupId),
+          inArray(documents.chapterId, myFolderIds),
+        ),
+        with: { chapter: true },
+        orderBy: asc(documents.id),
+      })
+      .sync();
 
     if (folders.length === 0 && docs.length === 0) {
       throw new NotFoundException(`휴지통에서 항목을 찾을 수 없습니다.`);
@@ -342,9 +352,9 @@ export class TrashService {
     return { folders, docs };
   }
 
-  async restoreGroup(groupId: string, userId: string): Promise<void> {
-    await this.dataSource.transaction(async (em) => {
-      const { folders, docs } = await this.loadGroup(em, groupId, userId);
+  restoreGroup(groupId: string, userId: string): void {
+    this.db.transaction((tx) => {
+      const { folders, docs } = this.loadGroup(tx, groupId, userId);
 
       // 루트 = 부모가 같은 그룹이 아닌 항목. 루트의 부모가 살아 있어야 복원 가능
       const rootFolder = folders.find(
@@ -362,17 +372,33 @@ export class TrashService {
 
       const restored = { deletedAt: null, deletedGroupId: null };
       if (folders.length > 0) {
-        await em.update(Folder, { id: In(folders.map((f) => f.id)) }, restored);
+        tx.update(foldersTable)
+          .set(restored)
+          .where(
+            inArray(
+              foldersTable.id,
+              folders.map((f) => f.id),
+            ),
+          )
+          .run();
       }
       if (docs.length > 0) {
-        await em.update(Docu, { id: In(docs.map((d) => d.id)) }, restored);
+        tx.update(documents)
+          .set(restored)
+          .where(
+            inArray(
+              documents.id,
+              docs.map((d) => d.id),
+            ),
+          )
+          .run();
       }
     });
   }
 
-  async hardDeleteGroup(groupId: string, userId: string): Promise<void> {
-    await this.dataSource.transaction(async (em) => {
-      const { folders, docs } = await this.loadGroup(em, groupId, userId); // 소유 검증
+  hardDeleteGroup(groupId: string, userId: string): void {
+    this.db.transaction((tx) => {
+      const { folders, docs } = this.loadGroup(tx, groupId, userId); // 소유 검증
 
       // 같은 삭제 그룹 내에서 부모가 같은 group이 아닌 Folder가 root
       const rootFolders = folders.filter(
@@ -390,11 +416,15 @@ export class TrashService {
         const rootFolder = rootFolders[0];
 
         // DB의 ON DELETE CASCADE가
-        // 모든 하위 Folder + Docu를 실제 DELETE
-        await em.delete(Folder, {
-          id: rootFolder.id,
-          userId,
-        });
+        // 모든 하위 Folder + Docu를 실제 DELETE (foreign_keys = ON 필요, DrizzleModule에서 켬)
+        tx.delete(foldersTable)
+          .where(
+            and(
+              eq(foldersTable.id, rootFolder.id),
+              eq(foldersTable.userId, userId),
+            ),
+          )
+          .run();
 
         return;
       }
@@ -410,9 +440,7 @@ export class TrashService {
         );
       }
 
-      await em.delete(Docu, {
-        id: rootDocs[0].id,
-      });
+      tx.delete(documents).where(eq(documents.id, rootDocs[0].id)).run();
     });
   }
 }
